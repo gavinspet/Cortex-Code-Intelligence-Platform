@@ -139,7 +139,8 @@ function AnalyzeForm({ url, setUrl, phase, validation, onSubmit }) {
 }
 
 function CurrentAnalysisLink({ job, submittedUrl }) {
-  if (!job?.jobId) return null
+  // Only link to jobs the API has confirmed (a status is known), not IDs from links that failed to load.
+  if (!job?.jobId || !job.status) return null
   const repo = parseRepoFromUrl(submittedUrl || job.repositoryUrl)
   return (
     <section className="notice" aria-label="Current analysis">
