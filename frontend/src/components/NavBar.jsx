@@ -1,12 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cn } from './ui.jsx'
 import { CortexMark } from './BrandIcons.jsx'
 
 const NAV_ITEMS = [
   ['home', '#/', 'Home'],
-  ['architecture', '#/architecture', 'Technical Architecture'],
-  ['about', '#/about', 'About'],
-  ['contact', '#/contact', 'Contact'],
+  ['architecture', '#/architecture', 'Architecture'],
   ['system', '#/system', 'System'],
 ]
 
@@ -28,28 +26,42 @@ function ThemeIcon({ dark }) {
   )
 }
 
-export function NavBar({ routeName, theme, onToggleTheme }) {
+export function NavBar({ routeName, theme, onToggleTheme, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuButtonRef = useRef(null)
   const activeKey = activeKeyFor(routeName)
   const isDark = theme === 'dark'
+  const toggleLabel = isDark ? 'Switch to light theme' : 'Switch to dark theme'
+
+  // Escape closes the mobile menu and returns focus to its button.
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      menuButtonRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [menuOpen])
 
   return (
     <header className="site-header">
       <nav className="site-nav" aria-label="Main">
         <a className="site-brand" href="#/"><CortexMark size={30} />Cortex</a>
         <div className="site-nav-actions">
+          {/* The icon shows the theme the button switches to: moon in light, sun in dark. */}
           <button
             type="button"
             className="theme-toggle"
-            role="switch"
-            aria-checked={isDark}
-            aria-label="Dark mode"
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label={toggleLabel}
+            title={toggleLabel}
             onClick={onToggleTheme}
           >
             <span key={theme} className="theme-toggle-icon"><ThemeIcon dark={!isDark} /></span>
           </button>
           <button
+            ref={menuButtonRef}
             type="button"
             className="site-nav-toggle"
             aria-expanded={menuOpen}
@@ -74,6 +86,7 @@ export function NavBar({ routeName, theme, onToggleTheme }) {
           ))}
         </ul>
       </nav>
+      {children}
     </header>
   )
 }

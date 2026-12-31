@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { durationBetween, formatDuration, formatNumber, parseRepoFromUrl } from '../lib/format.js'
 import { useSystemMetrics } from '../hooks/useSystemMetrics.js'
+import { pageTitle, useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { StatusBadge } from '../components/ui.jsx'
 import {
   AnimatedNumber,
@@ -255,14 +256,14 @@ function collectStats(summary, metrics) {
 function LiveMap({ stats, flowing }) {
   const nodes = [
     { id: 'api', layer: 'api', icon: 'server', name: 'API', value: <AnimatedNumber value={stats.httpTotal} />, caption: 'HTTP requests' },
-    { id: 'stream', layer: 'queue', icon: 'queue', name: 'Redis stream', value: <AnimatedNumber value={stats.queued} />, caption: 'waiting', busy: stats.queued > 0 },
+    { id: 'stream', layer: 'queue', icon: 'queue', name: 'Redis stream', value: <AnimatedNumber value={stats.queued} />, caption: 'in stream', busy: stats.queued > 0 },
     {
       id: 'workers',
       layer: 'queue',
       icon: 'workers',
       name: 'Workers',
       value: isNumber(stats.workersActive) ? <><AnimatedNumber value={stats.workersActive} />/{stats.workersConfigured ?? '?'}</> : '—',
-      caption: 'online',
+      caption: 'registered',
     },
     { id: 'analysis', layer: 'analysis', icon: 'analysis', name: 'Analysis', value: <AnimatedNumber value={stats.active} />, caption: 'running', busy: stats.active > 0 },
     { id: 'results', layer: 'data', icon: 'database', name: 'Results', value: <AnimatedNumber value={stats.completed} />, caption: 'completed' },
@@ -272,27 +273,30 @@ function LiveMap({ stats, flowing }) {
 
 function OutcomesPanel({ stats }) {
   const segments = [
-    { label: 'Completed', value: stats.completed || 0, color: COLORS.completed },
-    { label: 'Failed', value: stats.failed || 0, color: COLORS.failed },
-    { label: 'Running', value: stats.active || 0, color: COLORS.running },
+    { label: 'Completed', value: stats.completed, color: COLORS.completed },
+    { label: 'Failed', value: stats.failed, color: COLORS.failed },
+    { label: 'Running', value: stats.active, color: COLORS.running },
   ]
-  const summary = segments.map((segment) => `${segment.value} ${segment.label.toLowerCase()}`).join(', ')
+  const available = isNumber(stats.submitted)
+  const summary = segments.map((segment) => `${segment.value ?? 'unknown'} ${segment.label.toLowerCase()}`).join(', ')
   return (
     <Panel layer="data" icon="check" title="Job outcomes" aside="since restart">
-      <div className="sys-outcomes">
-        <Donut segments={segments} total={stats.submitted} label={`Job outcomes: ${summary}, of ${stats.submitted ?? 0} submitted`}>
-          <strong><AnimatedNumber value={stats.submitted} /></strong>
-          <span>submitted</span>
-        </Donut>
-        <Legend items={segments} />
-      </div>
+      {available ? (
+        <div className="sys-outcomes">
+          <Donut segments={segments.map((segment) => ({ ...segment, value: segment.value || 0 }))} total={stats.submitted} label={`Job outcomes: ${summary}, of ${stats.submitted} submitted`}>
+            <strong><AnimatedNumber value={stats.submitted} /></strong>
+            <span>submitted</span>
+          </Donut>
+          <Legend items={segments} />
+        </div>
+      ) : <p className="sys-empty">Job counts are unavailable</p>}
     </Panel>
   )
 }
 
 function ReliabilityPanel({ stats }) {
   return (
-    <Panel layer="analysis" icon="shield" title="Reliability">
+    <Panel layer="analysis" icon="shield" title="Reliability" aside="derived">
       <div className="sys-gauges">
         <RingGauge value={stats.successRate} label="Success rate" layer="data" />
         <RingGauge value={stats.failureRate} label="Failure rate" layer="danger" />
@@ -328,25 +332,28 @@ function ThroughputPanel({ stats }) {
     { label: 'Retried', value: stats.retried, layer: 'warning' },
     { label: 'Dead-lettered', value: stats.deadLettered, layer: 'observability' },
   ]
-  const label = `Job throughput: ${items.map((item) => `${item.value ?? 0} ${item.label.toLowerCase()}`).join(', ')}`
+  const label = `Job throughput: ${items.map((item) => `${item.value ?? 'unknown'} ${item.label.toLowerCase()}`).join(', ')}`
   return (
     <Panel layer="api" icon="chart" title="Job throughput" aside="since restart">
-      <ColumnChart items={items} label={label} />
+      {isNumber(stats.submitted) ? <ColumnChart items={items} label={label} /> : <p className="sys-empty">Job counts are unavailable</p>}
     </Panel>
   )
 }
 
-function LatencyPanel({ buckets }) {
+function LatencyPanel({ buckets, available }) {
   const measured = buckets.reduce((sum, bucket) => sum + bucket.count, 0)
   const items = buckets.map((bucket) => ({ label: `≤${bucket.le}s`, value: bucket.count, layer: 'analysis' }))
+  let body = <ColumnChart compact items={items} label={`Processing time histogram: ${measured} jobs measured`} />
+  if (!available) body = <p className="sys-empty">Processing times are unavailable</p>
+  else if (!buckets.length) body = <p className="sys-empty">No processing-time histogram was reported</p>
   return (
-    <Panel layer="analysis" icon="gauge" title="Processing time" aside={`${formatNumber(measured)} measured`}>
-      <ColumnChart compact items={items} label={`Processing time histogram: ${measured} jobs measured`} />
+    <Panel layer="analysis" icon="gauge" title="Processing time" aside={available ? `${formatNumber(measured)} measured` : null}>
+      {body}
     </Panel>
   )
 }
 
-function TrafficPanel({ routes, flags }) {
+function TrafficPanel({ routes, flags, available }) {
   const aside = flags ? (
     <span className="sys-flags">
       {[['Metrics', flags.metrics], ['Tracing', flags.tracing]].map(([label, on]) => (
@@ -356,12 +363,37 @@ function TrafficPanel({ routes, flags }) {
   ) : null
   return (
     <Panel layer="observability" icon="globe" title="HTTP traffic" aside={aside}>
-      <RouteBars routes={routes} />
+      {available ? <RouteBars routes={routes} /> : <p className="sys-empty">HTTP request counts are unavailable</p>}
+    </Panel>
+  )
+}
+
+// Every figure on this page, where it comes from, and whether it is measured or derived.
+const GLOSSARY = [
+  ['Submitted, completed, failed, retried, dead-lettered', 'Measured. Prometheus counters kept inside the API process. They count since the process last started and reset to zero on every restart, including when the free instance wakes from sleep.'],
+  ['Running', 'Measured. Jobs a worker is processing right now (the cortex_jobs_active gauge).'],
+  ['Success rate and failure rate', 'Derived. Completed ÷ submitted and failed ÷ submitted since restart. Jobs still queued or running count as neither, so the two need not add up to 100%.'],
+  ['Avg time', 'Derived. Total processing time ÷ number of measured jobs, from the processing-time histogram.'],
+  ['Processing time', 'Measured. Each column counts jobs whose processing time fell in that bucket: at most the bucket’s upper bound and above the previous one.'],
+  ['Workers and consumers', 'Live from Redis: consumers registered in the cortex-workers group, shown against the worker threads configured (WORKER_COUNT). Redis keeps a consumer’s entry after it stops, so this shows registration, not proof that a thread is running.'],
+  ['Pending', 'Live from Redis: messages delivered to a worker but not yet acknowledged, meaning jobs in progress or left behind by a crash.'],
+  ['Lag', 'Live from Redis: messages in the stream that no worker has received yet.'],
+  ['HTTP traffic', 'Measured. Requests per method, route and status code since restart (cortex_http_requests_total). Only the routes the API instruments are counted, so job polling does not appear here.'],
+  ['Current job', 'From this browser’s own job polling (GET /jobs/{id} and /jobs/{id}/details), not from the counters above.'],
+]
+
+function GlossaryPanel() {
+  return (
+    <Panel layer="frontend" icon="layers" title="What these numbers mean">
+      <dl className="sys-glossary">
+        {GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}
+      </dl>
     </Panel>
   )
 }
 
 export function SystemPage({ analysisJob }) {
+  useDocumentTitle(pageTitle('System'))
   const { phase, job, analysis, statusMessage, jobDetails, submittedUrl } = analysisJob
   const [jobDetailOpen, setJobDetailOpen] = useState(true)
   // Metrics are polled only while this page is mounted (see useSystemMetrics).
@@ -380,6 +412,8 @@ export function SystemPage({ analysisJob }) {
 
   const stats = collectStats(systemState.data, metricsState.data)
   const online = Boolean(systemState.data) && !systemState.error
+  const loading = !systemState.data && !metricsState.data && !systemState.error && !metricsState.error
+  const metricsAvailable = Boolean(metricsState.data)
   const jobStatus = (job?.status || '').toUpperCase()
   const flowing = stats.active > 0 || stats.queued > 0 || phase === 'submitting' || jobStatus === 'QUEUED' || jobStatus === 'RUNNING'
 
@@ -389,11 +423,12 @@ export function SystemPage({ analysisJob }) {
         <div className="sys-hero-head">
           <div>
             <h1>System</h1>
-            <p>Live backend telemetry, refreshed every 15 seconds.</p>
+            <p>Live numbers from the API process and Redis, refreshed every 15 seconds. Counters reset whenever the server restarts.</p>
           </div>
           <LivePill online={online} updatedAt={systemState.lastUpdated} />
         </div>
         <LiveMap stats={stats} flowing={flowing} />
+        {loading ? <p className="panel-note" role="status">Loading live data…</p> : null}
         {metricsState.error ? <p className="panel-note error">{metricsState.error}</p> : null}
         {systemState.error ? <p className="panel-note error">{systemState.error}</p> : null}
       </header>
@@ -406,9 +441,10 @@ export function SystemPage({ analysisJob }) {
       </div>
       <div className="sys-grid sys-grid-2">
         <ThroughputPanel stats={stats} />
-        <LatencyPanel buckets={stats.buckets} />
+        <LatencyPanel buckets={stats.buckets} available={metricsAvailable} />
       </div>
-      <TrafficPanel routes={stats.routes} flags={stats.observability} />
+      <TrafficPanel routes={stats.routes} flags={stats.observability} available={metricsAvailable} />
+      <GlossaryPanel />
     </div>
   )
 }

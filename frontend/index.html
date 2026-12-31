@@ -3,13 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cortex — Code Intelligence</title>
+    <title>Cortex — Repository Analysis</title>
+    <meta name="description" content="Cortex analyses public GitHub and GitLab repositories: structure, technologies and a rule-based health report. C++20 backend on Redis Streams." />
+    <!-- Matches --color-bg; the script below and useTheme keep it in sync with the active theme. -->
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cortex" />
+    <meta property="og:title" content="Cortex — Repository Analysis" />
+    <meta property="og:description" content="Cortex analyses public GitHub and GitLab repositories: structure, technologies and a rule-based health report. C++20 backend on Redis Streams." />
+    <meta property="og:url" content="https://cortex-code-intelligence-platform.vercel.app/" />
+    <!-- Absolute URL: link-preview crawlers ignore relative image paths. Generate with `npm run og-image`. -->
+    <meta property="og:image" content="https://cortex-code-intelligence-platform.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cortex — Repository Analysis. C++20 · Drogon · Redis Streams · Prometheus · OpenTelemetry" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Cortex — Repository Analysis" />
+    <meta name="twitter:description" content="Cortex analyses public GitHub and GitLab repositories: structure, technologies and a rule-based health report. C++20 backend on Redis Streams." />
+    <meta name="twitter:image" content="https://cortex-code-intelligence-platform.vercel.app/og-image.png" />
+    <meta name="twitter:image:alt" content="Cortex — Repository Analysis. C++20 · Drogon · Redis Streams · Prometheus · OpenTelemetry" />
     <script>
-      // Apply the saved theme before first paint to avoid a light flash in dark mode.
-      try {
-        var savedTheme = localStorage.getItem('cortex-theme')
-        if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme
-      } catch (error) {}
+      // Apply the theme before first paint to avoid a flash of the wrong theme:
+      // the saved manual choice if there is one, otherwise the system preference.
+      (function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('cortex-theme')
+        } catch (error) {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        }
+        document.documentElement.dataset.theme = theme
+        if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b1220')
+      })()
     </script>
   </head>
   <body>

@@ -1,4 +1,5 @@
 import { PageHeader, StatusBadge } from '../components/ui.jsx'
+import { pageTitle, useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import {
   Arrow,
   Chain,
@@ -314,11 +315,62 @@ const CAPABILITIES = [
   { layer: 'queue', icon: 'route', title: 'Pending recovery', text: 'Unacknowledged messages resumed after a restart.' },
   { layer: 'data', icon: 'database', title: 'Optional MySQL', text: 'Jobs and core results, with in-memory fallback.' },
   { layer: 'observability', icon: 'chart', title: 'Prometheus metrics', text: 'Job, queue and HTTP metrics at /metrics.' },
-  { layer: 'observability', icon: 'trace', title: 'Distributed tracing', text: 'OpenTelemetry spans across API, Redis and workers.' },
+  { layer: 'observability', icon: 'trace', title: 'Tracing', text: 'OpenTelemetry spans for the API and workers, linked through Redis messages.' },
   { layer: 'external', icon: 'box', title: 'CI build', text: 'GitHub Actions compiles the backend on pushes and pull requests to main.' },
 ]
 
 const NOT_IMPLEMENTED = ['Retry backoff', 'Job timeout', 'Idempotent submission', 'Dead-letter reprocessing', 'Pending hand-off between workers']
+
+// Trade-offs and guarantees of the committed backend (backend/src/worker/JobWorker.cpp,
+// backend/src/worker/RedisStreamJobQueue.cpp). Keep in sync when the worker changes.
+const DESIGN_DECISIONS = [
+  {
+    layer: 'api',
+    icon: 'route',
+    title: 'Why asynchronous',
+    text: 'A clone and scan can take from a few seconds up to the 120-second clone timeout per attempt. Holding the HTTP request open that long would tie up server threads and risk proxy time limits. Answering 202 with a job ID keeps requests short, lets the browser reconnect at any time, and lets the API refuse work with 429 when the backlog is full.',
+  },
+  {
+    layer: 'queue',
+    icon: 'queue',
+    title: 'Why Redis Streams',
+    text: 'A consumer group hands each new message to one worker and keeps it in a pending list until that worker acknowledges it with XACK. A message is not lost if the process stops mid-job, which a plain Redis list consumed with BRPOP would not give. It needs only Redis, not a separate broker such as RabbitMQ or Kafka.',
+  },
+  {
+    layer: 'queue',
+    icon: 'workers',
+    title: 'Job claiming and concurrency',
+    text: 'Four worker threads read with XREADGROUP under fixed consumer names (cortex-worker-…), so each message has one owner. The worker then marks the job RUNNING with a plain status update rather than a compare-and-set, so exclusivity relies on Redis delivery. Messages for jobs that are already COMPLETED or FAILED, or that no longer exist, are acknowledged and skipped.',
+  },
+  {
+    layer: 'warning',
+    icon: 'retry',
+    title: 'Retries',
+    text: 'A failed attempt is published again as a new message with attempt + 1, and only then is the original acknowledged. Retries start immediately, with no backoff, so a short outage at the Git host can use up every retry.',
+  },
+  {
+    layer: 'danger',
+    icon: 'database',
+    title: 'When persistence fails',
+    text: 'With MySQL, a failed save of the core analysis result is logged but does not fail the job, so a job can be COMPLETED while GET /analysis returns 404; the report page then says the results are unavailable. Metadata, technology, health and insights are held only in memory and are lost when the service restarts.',
+  },
+]
+
+const GUARANTEES = {
+  provided: [
+    'Every accepted job has a UUID and a status that can be polled.',
+    'A message is acknowledged only after its job is COMPLETED, re-queued for a retry, or dead-lettered.',
+    'A job that fails permanently ends as FAILED, with a reason in the dead-letter stream.',
+    'New work is refused with 429 once 64 messages are queued or in progress, instead of queueing without limit.',
+  ],
+  notProvided: [
+    'Exactly-once processing. Delivery is at least once: after a crash, a worker re-reads its unacknowledged message, so a step can run twice.',
+    'Recovery from a worker that never returns. Pending messages are not claimed by other workers (no XAUTOCLAIM); they wait for the same consumer name after a restart.',
+    'Job timeouts. A job stuck in RUNNING stays RUNNING.',
+    'Durable reports. Enrichment lives in memory, and the core result survives a restart only with MySQL.',
+    'Idempotent submission. Submitting the same URL twice creates two jobs.',
+  ],
+}
 
 function TransitionGrid() {
   return (
@@ -423,6 +475,7 @@ function TelemetryLane({ id, title, tag, rows, local = false }) {
 }
 
 export function ArchitecturePage() {
+  useDocumentTitle(pageTitle('Architecture'))
   return (
     <>
       <PageHeader
@@ -501,6 +554,27 @@ export function ArchitecturePage() {
             <h3>How a report is assembled</h3>
             <MergeDiagram />
             <p className="arch-footnote">After a restart, older reports keep their file counts (with MySQL) but lose metadata, technology, health and insights. The production storage backend is set per deployment and is not reported by the API.</p>
+          </div>
+        </section>
+
+        <section className="arch-section" aria-labelledby="arch-decisions">
+          <SectionTitle id="arch-decisions" layer="api" icon="shield" title="Design decisions and guarantees">
+            Why the system is built this way, and exactly what it does and does not promise.
+          </SectionTitle>
+          <ul className="arch-card-grid arch-card-grid-2">
+            {DESIGN_DECISIONS.map((decision) => (
+              <InfoCard key={decision.title} layer={decision.layer} icon={decision.icon} title={decision.title} element="li">
+                <p className="arch-card-text">{decision.text}</p>
+              </InfoCard>
+            ))}
+          </ul>
+          <div className="arch-card-grid arch-card-grid-2">
+            <InfoCard layer="data" icon="check" title="Guaranteed">
+              <ul className="arch-guarantee-list">{GUARANTEES.provided.map((item) => <li key={item}>{item}</li>)}</ul>
+            </InfoCard>
+            <InfoCard layer="danger" icon="alert" title="Not guaranteed">
+              <ul className="arch-guarantee-list">{GUARANTEES.notProvided.map((item) => <li key={item}>{item}</li>)}</ul>
+            </InfoCard>
           </div>
         </section>
 

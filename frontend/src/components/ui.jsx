@@ -1,17 +1,8 @@
+import { describeError } from '../lib/errors.js'
+import { PROJECT_LINKS } from '../lib/links.js'
+
 export function cn(...parts) {
   return parts.filter(Boolean).join(' ')
-}
-
-export function getErrorMessage(message) {
-  const text = (message || '').toLowerCase()
-  if (!message) return 'The request could not be completed.'
-  if (text.includes('busy')) return 'The queue is currently busy. The distributed worker pipeline rejected new work for the moment.'
-  if (text.includes('timeout')) return 'The backend did not respond in time. The request may still be running on the server.'
-  return message
-}
-
-export function MicroLabel({ children }) {
-  return <p className="micro-label">{children}</p>
 }
 
 // Gradient page banner shared by every page except System, which has its own live hero.
@@ -37,36 +28,38 @@ export function StatusBadge({ status, fallback = 'Unknown' }) {
   return <span className={cn('badge', `badge-${tone}`)}>{normalized || fallback}</span>
 }
 
-export function SectionHeading({ eyebrow, title, description, anchor }) {
+// Explains an analysis error (see lib/errors.js) and offers the recovery actions that apply.
+// Actions without a handler (e.g. "Analyse again" when the repository URL is unknown) are omitted.
+export function ErrorPanel({ error, onRetry, onReanalyse }) {
+  const copy = describeError(error)
+  if (!copy) return null
+  const actions = copy.actions.map((action) => {
+    if (action === 'retry' && onRetry) {
+      return <button key={action} type="button" className="button-primary button-small" onClick={onRetry}>{error.kind === 'poll-timeout' ? 'Check again' : 'Try again'}</button>
+    }
+    if (action === 'reanalyse' && onReanalyse) {
+      return <button key={action} type="button" className="button-primary button-small" onClick={onReanalyse}>Analyse again</button>
+    }
+    if (action === 'home') return <a key={action} className="button-secondary button-small" href="#/">Analyse another repository</a>
+    if (action === 'issue') {
+      return <a key={action} className="text-link" href={PROJECT_LINKS.issues} target="_blank" rel="noopener noreferrer">Open an issue<span className="sr-only"> (opens in a new tab)</span></a>
+    }
+    return null
+  }).filter(Boolean)
   return (
-    <div className="section-heading">
-      {eyebrow ? <MicroLabel>{eyebrow}</MicroLabel> : null}
-      <div>
-        {anchor ? <h2 id={anchor}>{title}</h2> : <h2>{title}</h2>}
-        {description ? <p>{description}</p> : null}
-      </div>
-    </div>
-  )
-}
-
-export function JobMetaCard({ title, value }) {
-  return <div className="meta-card"><MicroLabel>{title}</MicroLabel><div className="meta-value">{value}</div></div>
-}
-
-export function ErrorPanel({ message }) {
-  if (!message) return null
-  return (
-    <section className="feedback-panel error-panel" aria-live="polite">
-      <h2 className="feedback-title">Analysis did not complete</h2>
-      <p>{getErrorMessage(message)}</p>
+    <section className={cn('feedback-panel', 'error-panel', `feedback-${copy.tone}`)} role={copy.tone === 'danger' ? 'alert' : 'status'}>
+      <h2 className="feedback-title">{copy.title}</h2>
+      {copy.message ? <p>{copy.message}</p> : null}
+      {actions.length ? <div className="feedback-actions">{actions}</div> : null}
     </section>
   )
 }
 
-export function LoadingSkeleton({ phase }) {
+export function LoadingSkeleton({ phase, message }) {
+  const title = message || (phase === 'submitting' ? 'Submitting the repository…' : 'Loading the report…')
   return (
-    <section className="feedback-panel loading-panel" aria-live="polite">
-      <h2 className="feedback-title">{phase === 'submitting' ? 'Creating job and queueing work' : 'Worker pipeline is processing the repository'}</h2>
+    <section className="feedback-panel loading-panel" role="status">
+      <h2 className="feedback-title">{title}</h2>
       <div className="skeleton-grid" aria-hidden="true"><div className="skeleton-card" /><div className="skeleton-card" /><div className="skeleton-card" /><div className="skeleton-card" /></div>
     </section>
   )

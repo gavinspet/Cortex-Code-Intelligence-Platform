@@ -1,11 +1,15 @@
+import { useEffect } from 'react'
+import { warmUpServer } from '../lib/api.js'
 import { parseRepoFromUrl } from '../lib/format.js'
-import { PROJECT_LINKS } from '../lib/links.js'
+import { EXAMPLE_REPO_URL } from '../lib/links.js'
+import { SITE_TITLE, useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { cn, ErrorPanel, LoadingSkeleton, StatusBadge } from '../components/ui.jsx'
 import { LayerIcon, TechMarks } from '../components/ArchitectureVisuals.jsx'
 import { BrandLogo } from '../components/BrandIcons.jsx'
+import { AuthorByline } from '../components/AuthorByline.jsx'
 
-// The example (and default input value) is Cortex's own repository.
-export const EXAMPLE_REPOSITORY = PROJECT_LINKS.repo
+// The example (and default input value) comes from EXAMPLE_REPO_URL in lib/links.js.
+export const EXAMPLE_REPOSITORY = EXAMPLE_REPO_URL
 const EXAMPLE_NAME = parseRepoFromUrl(EXAMPLE_REPOSITORY)?.fullName || EXAMPLE_REPOSITORY
 
 const HOW_IT_WORKS = [
@@ -17,11 +21,42 @@ const HOW_IT_WORKS = [
 
 const REPORT_CONTENTS = [
   { layer: 'frontend', icon: 'layers', art: 'bars', title: 'Structure', body: 'File, directory and line counts, and the number of files per extension.' },
-  { layer: 'queue', icon: 'box', art: 'chips', title: 'Technology', body: 'Detected frameworks, build tools, package managers, testing, CI and container setup.' },
+  { layer: 'queue', icon: 'box', art: 'chips', title: 'Technology', body: 'Heuristic detection of frameworks, build tools, package managers, testing, CI and containers.' },
   { layer: 'data', icon: 'gauge', art: 'ring', title: 'Health and insights', body: 'A rule-based health score with strengths, risks and suggested improvements.' },
 ]
 
-const STACK = ['C++', 'Drogon', 'Redis', 'MySQL', 'Docker', 'React', 'Vite']
+// Only technologies confirmed in the live deployment (Render API, Vercel front end).
+const STACK = ['C++20', 'Drogon', 'Redis Streams', 'Docker', 'Prometheus', 'OpenTelemetry', 'React', 'Vite']
+
+// Each statement matches the committed backend; see the Architecture page for the details.
+const INTERNALS = [
+  {
+    layer: 'queue',
+    icon: 'queue',
+    title: 'Asynchronous analysis',
+    body: 'POST /repositories validates the URL, records the job and adds it to a Redis Stream, then answers 202 Accepted with a job ID. Four worker threads in the same C++ process read the stream as one consumer group, so each message goes to one worker. The browser polls the job until the report is ready.',
+    href: '#/architecture',
+    link: 'See the request flow',
+  },
+  {
+    layer: 'danger',
+    icon: 'retry',
+    title: 'Failure handling',
+    body: 'A clone error that means the repository is missing or private fails the job at once. Other failures are re-queued immediately, up to 3 retries by default. A job that still fails is marked FAILED and copied to a dead-letter stream with a reason. When 64 jobs are queued or in progress, new submissions get HTTP 429.',
+    note: 'Not implemented yet: retry backoff, job timeouts and reclaiming messages from a crashed worker.',
+    href: '#/architecture',
+    link: 'See failure handling',
+  },
+  {
+    layer: 'observability',
+    icon: 'chart',
+    title: 'Observability',
+    body: 'GET /metrics exposes Prometheus counters, gauges and histograms for jobs and HTTP requests. OpenTelemetry spans cover the API, the Redis hand-off and each analysis step, and the trace context travels inside each stream message.',
+    note: 'Traces are exported over OTLP; no trace viewer is connected to the live deployment.',
+    href: '#/system',
+    link: 'Open the live System page',
+  },
+]
 
 function HowItWorks() {
   return (
@@ -115,8 +150,11 @@ function CurrentAnalysisLink({ job, submittedUrl }) {
   )
 }
 
-export function HomePage({ url, setUrl, validation, onSubmit, analysisJob }) {
-  const { phase, job, submittedUrl, errorMessage, statusMessage } = analysisJob
+export function HomePage({ url, setUrl, validation, onSubmit, onRetrySubmit, analysisJob }) {
+  useDocumentTitle(SITE_TITLE)
+  // Start waking a sleeping backend before the user submits; warmUpServer() sends /health once per page load.
+  useEffect(() => { warmUpServer() }, [])
+  const { phase, job, submittedUrl, error, statusMessage } = analysisJob
   // Errors that occur before a job is accepted (validation, 400, 429, network) are shown here;
   // errors for an accepted job are shown on its analysis page.
   const submissionFailed = phase === 'error' && !job?.jobId
@@ -141,8 +179,8 @@ export function HomePage({ url, setUrl, validation, onSubmit, analysisJob }) {
           <HowItWorks />
         </div>
       </section>
-      {submissionFailed ? <ErrorPanel message={errorMessage || statusMessage} /> : null}
-      {phase === 'submitting' ? <LoadingSkeleton phase={phase} /> : null}
+      {submissionFailed ? <ErrorPanel error={error} onRetry={onRetrySubmit} /> : null}
+      {phase === 'submitting' ? <LoadingSkeleton phase={phase} message={statusMessage} /> : null}
       <CurrentAnalysisLink job={job} submittedUrl={submittedUrl} />
       <section className="home-contents" aria-labelledby="report-contents-heading">
         <h2 id="report-contents-heading">What the report includes</h2>
@@ -159,14 +197,29 @@ export function HomePage({ url, setUrl, validation, onSubmit, analysisJob }) {
           ))}
         </ul>
       </section>
-      <section className="home-stack" aria-labelledby="home-stack-heading">
-        <div>
-          <h2 id="home-stack-heading">Under the hood</h2>
-          <p>A C++ API with a Redis-backed worker pool, behind a React front end.</p>
+      <section className="home-contents" aria-labelledby="home-internals-heading">
+        <h2 id="home-internals-heading">What's interesting under the hood</h2>
+        <ul className="home-features">
+          {INTERNALS.map((item) => (
+            <li key={item.title} className={cn('home-feature', 'home-internal', `layer-${item.layer}`)}>
+              <span className="arch-icon-tile"><LayerIcon name={item.icon} /></span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+              {item.note ? <p className="home-internal-note">{item.note}</p> : null}
+              <a className="home-stack-link home-internal-link" href={item.href}>{item.link} <span aria-hidden="true">→</span></a>
+            </li>
+          ))}
+        </ul>
+        <div className="home-stack">
+          <div>
+            <h3>Running in production</h3>
+            <p>A C++20 API and worker pool in one Docker container on Render, with this React front end on Vercel.</p>
+          </div>
+          <TechMarks names={STACK} />
         </div>
-        <TechMarks names={STACK} />
-        <a className="home-stack-link" href="#/architecture">See the architecture <span aria-hidden="true">→</span></a>
+        <p className="home-stack-note">MySQL job storage is supported but optional. The API does not report which storage the live deployment uses, so it is not listed.</p>
       </section>
+      <AuthorByline className="home-byline" />
     </>
   )
 }

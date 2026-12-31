@@ -174,7 +174,8 @@ function CountUp({ value, duration = 900 }) {
     let frame
     const start = performance.now()
     const step = (now) => {
-      const t = Math.min((now - start) / duration, 1)
+      // rAF timestamps can be slightly earlier than `start`; clamp so the count never goes negative.
+      const t = Math.min(Math.max((now - start) / duration, 0), 1)
       setShown(Math.round(value * (1 - (1 - t) ** 3)))
       if (t < 1) frame = requestAnimationFrame(step)
     }
@@ -224,10 +225,10 @@ function CardTitle({ id, icon, children }) {
 function RepositoryStrip({ analysis, submittedUrl }) {
   const meta = analysis.metadata || null
   const identity = resolveRepositoryIdentity(meta, submittedUrl)
+  // GitHub's `watchers` field mirrors the star count, so it is not shown separately.
   const facts = meta ? [
     ['Stars', numberOrNull(meta.stars)],
     ['Forks', numberOrNull(meta.forks)],
-    ['Watchers', numberOrNull(meta.watchers)],
     ['Open issues', numberOrNull(meta.openIssues)],
     ['License', meta.license],
     ['Visibility', meta.visibility],
@@ -241,13 +242,16 @@ function RepositoryStrip({ analysis, submittedUrl }) {
         <span className="card-icon" aria-hidden="true"><LayerIcon name="globe" size={16} /></span>
         Repository
       </h2>
-      {identity.link ? <a className="text-link repo-link" href={identity.link} target="_blank" rel="noopener noreferrer">{identity.link}</a> : null}
+      {identity.link ? <a className="text-link repo-link" href={identity.link} target="_blank" rel="noopener noreferrer">{identity.link}<span className="sr-only"> (opens in a new tab)</span></a> : null}
       {meta?.description ? <p className="repo-description">{meta.description}</p> : null}
       {facts.length ? (
-        <dl className="fact-list">
-          {facts.map(([label, value], index) => <div key={label} style={{ '--i': index }}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>
-      ) : <p className="panel-note">GitHub metadata is not available for this analysis.</p>}
+        <>
+          <dl className="fact-list">
+            {facts.map(([label, value], index) => <div key={label} style={{ '--i': index }}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+          <p className="panel-note">From the GitHub API at the time of the analysis.</p>
+        </>
+      ) : <p className="panel-note">GitHub metadata is not available for this analysis. It is only fetched for github.com repositories, and the request can fail or be rate-limited.</p>}
     </section>
   )
 }
@@ -315,10 +319,10 @@ function OverviewTechnologyCard({ tech, onNavigate }) {
       </header>
       {tech ? (
         <>
-          {tech.repositoryType || typeof tech.confidenceScore === 'number' ? (
+          {tech.repositoryType ? (
             <p className="tech-headline">
-              {tech.repositoryType ? <strong>{tech.repositoryType}</strong> : null}
-              {typeof tech.confidenceScore === 'number' ? <span>{tech.confidenceScore}% confidence</span> : null}
+              <strong>{tech.repositoryType}</strong>
+              <span>Rule-based classification</span>
             </p>
           ) : null}
           {names.length ? (
@@ -365,7 +369,7 @@ function OverviewTab({ analysis, submittedUrl, onNavigate }) {
     ['Total lines', finiteOrNull(analysis.totalLines), 'All files', 'code'],
     ['File types', languages && typeof languages === 'object' ? Object.keys(languages).length : null, null, 'layers'],
     ['Health score', finiteOrNull(health?.overallScore), '/ 100', 'gauge'],
-    ['Complexity', analysis.repositoryInsights?.estimatedComplexity || null, null, 'workers'],
+    ['Complexity', analysis.repositoryInsights?.estimatedComplexity || null, 'rule-based', 'workers'],
   ]
   return (
     <div className="overview">
@@ -386,21 +390,16 @@ function TechnologyStack({ tech }) {
   const groups = buildTechGroups(tech)
   const detected = groups.filter((group) => group.items.length > 0)
   const notDetected = groups.filter((group) => group.reportedEmpty && group.key !== 'frameworks')
-  const hasConfidence = typeof tech.confidenceScore === 'number'
+  // The backend's per-item "confidence" values are fixed numbers per detection rule, not calibrated
+  // probabilities, so they are not shown; the evidence line explains each detection instead.
   return (
     <section className="report-section" aria-labelledby="technology-heading">
-      <ReportHeading id="technology-heading" title="Technology stack" description="Detected from repository files. Evidence shows the file or signal behind each detection." />
+      <ReportHeading id="technology-heading" title="Technology stack" description="Detected by rules that look for marker files and dependencies, such as package.json entries, CMakeLists.txt or CI configuration. Each item shows the evidence that triggered it." />
       <dl className="tech-summary">
         <div>
           <dt>Repository type</dt>
           <dd>{tech.repositoryType || 'Unknown'}</dd>
         </div>
-        {hasConfidence ? (
-          <div>
-            <dt>Overall confidence</dt>
-            <dd className="meter-row"><Meter value={tech.confidenceScore} />{tech.confidenceScore}%</dd>
-          </div>
-        ) : null}
       </dl>
       {detected.length ? (
         <div className="tech-grid">
@@ -412,12 +411,6 @@ function TechnologyStack({ tech }) {
                   <li key={item.name}>
                     <div className="tech-item-head">
                       <strong>{item.name}</strong>
-                      {typeof item.confidence === 'number' ? (
-                        <span className="meter-row tech-item-confidence">
-                          <Meter value={item.confidence} size="sm" />
-                          {item.confidence}%<span className="sr-only"> confidence</span>
-                        </span>
-                      ) : null}
                     </div>
                     {item.reason ? <p className="tech-evidence"><span className="sr-only">Evidence: </span>{item.reason}</p> : null}
                   </li>
@@ -487,7 +480,7 @@ function RepositoryHealth({ health, documentation }) {
   const categories = buildCategoryRows(health.categories)
   return (
     <section className="report-section" aria-labelledby="health-heading">
-      <ReportHeading id="health-heading" title="Repository health" description="Scores come from static repository signals only." />
+      <ReportHeading id="health-heading" title="Repository health" description="A rule-based score out of 100, split across the categories below. Points are awarded for signals found in the repository's files, such as a README, tests, CI configuration, a licence and a security policy. The code itself is not run or reviewed. Grades: A from 90, B from 80, C from 70, D from 60, otherwise F." />
       <div className="health-layout">
         <div className="health-score">
           {typeof health.overallScore === 'number' ? <ScoreGauge score={health.overallScore} grade={health.grade} size="lg" /> : <p className="panel-note">Overall score unavailable.</p>}
@@ -519,6 +512,13 @@ function RepositoryHealth({ health, documentation }) {
   )
 }
 
+// How the backend derives each label (backend/src/insight/RepositoryInsightService.cpp).
+const ASSESSMENT_RULES = [
+  ['Complexity', 'From the number of detected technologies and total lines: Low up to 3 technologies and 2,000 lines; Medium above 3 or 2,000; High above 6 or 25,000; Very High above 10 or 100,000.'],
+  ['Project size', 'From total lines and files: Small from 500 lines or 30 files; Medium from 5,000 or 150; Large from 25,000 or 500; Enterprise from 100,000 or 2,000; otherwise Tiny.'],
+  ['Maturity', 'From the health score plus the presence of CI, documentation, a licence, tests, security signals and the star count. It describes repository hygiene, not code quality.'],
+]
+
 function EngineeringInsights({ insights }) {
   if (!insights) return null
   const narrative = [['Summary', insights.summary], ['Technology', insights.technologyOverview], ['Quality', insights.qualityOverview]].filter(([, text]) => text)
@@ -529,8 +529,14 @@ function EngineeringInsights({ insights }) {
   ]
   return (
     <section className="report-section report-insights" aria-labelledby="insights-heading">
-      <ReportHeading id="insights-heading" title="Engineering insights" description="Rule-based assessments generated from the analysis result." />
+      <ReportHeading id="insights-heading" title="Engineering insights" description="Labels and findings produced by fixed rules from the counts, technologies and health score above." />
       <KpiGrid items={assessments} label="Assessments" />
+      <details className="report-details">
+        <summary>How these labels are derived</summary>
+        <dl className="insight-rules">
+          {ASSESSMENT_RULES.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}
+        </dl>
+      </details>
       <div className="finding-grid">
         <FindingList title="Risks" items={insights.risks} tone="warning" icon />
         <FindingList title="Suggestions" items={insights.suggestions} tone="info" ordered icon />
@@ -538,7 +544,7 @@ function EngineeringInsights({ insights }) {
       </div>
       {narrative.length ? (
         <details className="report-details">
-          <summary>Generated summary</summary>
+          <summary>Generated summary (template-based text)</summary>
           <div className="insight-text">
             {narrative.map(([title, text]) => <div key={title}><h3>{title}</h3><p>{text}</p></div>)}
           </div>
@@ -591,11 +597,13 @@ export function AnalysisReport({ analysis, submittedUrl }) {
         ))}
       </div>
       <div id="report-panel" role="tabpanel" aria-labelledby={`report-tab-${activeTab}`} className="report-panel" tabIndex={0}>
-        {activeTab === 'overview' ? <OverviewTab analysis={analysis} submittedUrl={submittedUrl} onNavigate={navigation} /> : null}
-        {activeTab === 'health' ? <RepositoryHealth health={analysis.repositoryHealth} documentation={analysis.technologyAnalysis?.documentation} /> : null}
-        {activeTab === 'technology' ? <TechnologyStack tech={analysis.technologyAnalysis} /> : null}
-        {activeTab === 'languages' ? <FileTypes languages={analysis.languages} /> : null}
-        {activeTab === 'insights' ? <EngineeringInsights insights={analysis.repositoryInsights} /> : null}
+        <div key={activeTab} className="report-panel-body">
+          {activeTab === 'overview' ? <OverviewTab analysis={analysis} submittedUrl={submittedUrl} onNavigate={navigation} /> : null}
+          {activeTab === 'health' ? <RepositoryHealth health={analysis.repositoryHealth} documentation={analysis.technologyAnalysis?.documentation} /> : null}
+          {activeTab === 'technology' ? <TechnologyStack tech={analysis.technologyAnalysis} /> : null}
+          {activeTab === 'languages' ? <FileTypes languages={analysis.languages} /> : null}
+          {activeTab === 'insights' ? <EngineeringInsights insights={analysis.repositoryInsights} /> : null}
+        </div>
       </div>
     </section>
   )

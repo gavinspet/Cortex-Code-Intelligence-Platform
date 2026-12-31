@@ -228,7 +228,7 @@ export function WorkerPool({ configured, active, busy }) {
   const total = Math.min(16, Math.max(configured || 0, active || 0))
   if (!total) return <p className="sys-empty">Worker data unavailable</p>
   return (
-    <ul className="sys-workers" aria-label={`${active ?? 0} of ${configured ?? '?'} workers online, ${busy ?? 0} jobs in progress`}>
+    <ul className="sys-workers" aria-label={`${active ?? 0} of ${configured ?? '?'} worker consumers registered, ${busy ?? 0} jobs in progress`}>
       {Array.from({ length: total }, (_, index) => {
         const state = index < (busy || 0) ? 'busy' : index < (active || 0) ? 'online' : 'offline'
         return (
@@ -249,7 +249,7 @@ export function QueueTube({ pending, lag }) {
   const total = known ? pending + lag : null
   const visible = Math.min(total || 0, MAX_VISIBLE_MESSAGES)
   return (
-    <div className={cn('sys-tube', total > 0 && 'is-moving')} role="img" aria-label={known ? `${total} messages waiting in the stream` : 'Queue depth unavailable'}>
+    <div className={cn('sys-tube', total > 0 && 'is-moving')} role="img" aria-label={known ? `${total} messages in the stream: ${lag} not yet delivered, ${pending} delivered and not yet acknowledged` : 'Queue depth unavailable'}>
       <span className="sys-tube-cap" aria-hidden="true" />
       <span className="sys-tube-pipe">
         {Array.from({ length: visible }, (_, index) => <span key={index} className="sys-msg" style={{ '--i': index }} />)}

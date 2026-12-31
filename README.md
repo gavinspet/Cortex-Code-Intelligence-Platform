@@ -1,718 +1,219 @@
-# Cortex Code Intelligence Platform
+# Cortex
 
-[![CI](https://img.shields.io/github/actions/workflow/status/gavinspet/Cortex-Code-Intelligence-Platform/ci.yml?branch=main&label=build)](https://github.com/gavinspet/Cortex-Code-Intelligence-Platform/actions)
+[![CI](https://img.shields.io/github/actions/workflow/status/gavinspet/Cortex-Code-Intelligence-Platform/ci.yml?branch=main&label=CI)](https://github.com/gavinspet/Cortex-Code-Intelligence-Platform/actions)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
-[![Drogon](https://img.shields.io/badge/Drogon-1.8.7-green.svg)](https://github.com/drogonframework/drogon)
-[![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://react.dev)
-[![Docker](https://img.shields.io/badge/Docker-MySQL%208-2496ED.svg)](https://www.docker.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A production-grade backend system written in **modern C++20** that accepts public GitHub repository URLs, clones them asynchronously via a background worker thread, performs static code analysis, and exposes results through a clean REST API. A React frontend provides a live demo interface.
+Cortex analyses public GitHub and GitLab repositories asynchronously. A C++20 API accepts a repository URL, queues the job on a Redis Stream and returns immediately; a pool of worker threads clones the repository, scans it and produces a rule-based report on its structure, technologies and engineering health. A React front end submits jobs, follows their progress and shows the report.
 
-Built as a portfolio project demonstrating senior-level backend engineering: Clean Architecture, Repository Pattern, Dependency Injection, asynchronous processing, and production-quality C++ practices.
+- **Live site:** https://cortex-code-intelligence-platform.vercel.app/
+- **Live API:** https://cortex-code-intelligence-platform.onrender.com/health (Render free tier: the first request after a period of inactivity can take up to about a minute while the service wakes)
 
----
+![Cortex — Repository Analysis](frontend/public/og-image.png)
 
-## Features
+## What it does
 
-- **Real git clone** — shallow clone (`--depth 1`) of any public GitHub or GitLab repository
-- **Static analysis** — counts files, directories, total lines of code, and language distribution by file extension
-- **Asynchronous processing** — HTTP request returns immediately with a job ID; analysis runs in a background worker thread
-- **Job status polling** — clients track job lifecycle: `QUEUED → RUNNING → COMPLETED`
-- **Clean REST API** — four endpoints with consistent JSON responses
-- **MySQL persistence** — optional; automatically falls back to in-memory storage if MySQL is unavailable
-- **React frontend** — minimal single-page UI with real-time status polling
-- **Production logging** — dual-sink spdlog (console + rotating file)
-- **Clean Architecture** — strict separation between HTTP, service, repository, and domain layers
+1. You submit a public repository URL (`https://github.com/owner/repo` or `https://gitlab.com/group/project`).
+2. The API validates the URL against a strict allowlist, records a job and answers `202 Accepted` with a job ID.
+3. A worker thread shallow-clones the repository (`git clone --depth 1`) without a shell, with a timeout and a per-file size limit.
+4. The worker scans the files and runs the analysis steps:
+   - file, directory and line counts and the number of files per extension;
+   - GitHub metadata (stars, licence, topics), for github.com repositories only;
+   - heuristic technology detection from marker files such as `package.json`, `CMakeLists.txt` and CI configuration;
+   - a rule-based health score out of 100 across seven categories;
+   - template-based insights.
+5. The browser polls the job and renders the report when it completes.
 
----
-
-## Demo
-
-Paste any public GitHub URL and analysis results appear automatically.
-
-```
-Input:  https://github.com/torvalds/linux
-Result: 85,000+ files · 30M+ lines · language breakdown by extension
-```
-
-<img width="1447" height="822" alt="image" src="https://github.com/user-attachments/assets/c355b8d6-d33b-4e5b-b924-0e122cfa4b41" />
-
-
----
-
-## Technology Stack
-
-| Layer | Technology | Reason |
-|---|---|---|
-| HTTP Framework | [Drogon 1.8.7](https://github.com/drogonframework/drogon) | High-performance async C++ HTTP framework |
-| Language | C++20 (GCC 13) | `std::optional`, `std::atomic`, `std::filesystem`, constexpr |
-| Logging | [spdlog](https://github.com/gabime/spdlog) | Zero-cost structured logging, async-safe |
-| JSON | [jsoncpp](https://github.com/open-source-parsers/jsoncpp) | Bundled with Drogon ecosystem |
-| Database | MySQL 8 + MySQL Connector/C++ | Relational persistence with prepared statements |
-| Build | CMake 3.20+ | Industry-standard C++ build system |
-| Frontend | React 18 + Vite 6 | Minimal tooling, fast dev server with API proxy |
-| Containerization | Docker + Docker Compose | MySQL development environment |
-
----
+The analysis is heuristic and file-based: it does not build, run or semantically review the code.
 
 ## Architecture
 
 ```mermaid
-graph TB
-    Browser["Browser"] --> FE["React Frontend :3000"]
-    FE -->|proxy| API["Drogon HTTP :8080"]
+flowchart LR
+    Browser["Browser<br/>React + Vite"] -->|static files| Vercel
+    Browser -->|"HTTPS JSON (CORS)"| API
 
-    API --> HC["HealthController"]
-    API --> RC["RepositoryController"]
-    API --> JC["JobController"]
-    API --> AC["AnalysisController"]
+    subgraph Render["Render · one Docker container"]
+        API["Drogon HTTP API"]
+        Workers["Worker pool<br/>WORKER_COUNT threads, default 4"]
+        Mem[("In-memory stores")]
+        Telemetry["Prometheus metrics<br/>OpenTelemetry spans"]
+    end
 
-    HC --> HS["HealthService"]
-    RC --> RS["RepositoryService"]
-    JC --> JS["JobService"]
-    AC --> AS["AnalysisService"]
-
-    RS --> IJobRepo[("IJobRepository")]
-    JS --> IJobRepo
-    AS --> IAnalysisRepo[("IAnalysisRepository")]
-
-    IJobRepo -->|fallback| InMem["InMemoryJobRepository"]
-    IJobRepo -->|preferred| MySQL["MySQLJobRepository"]
-    IAnalysisRepo --> InMemA["InMemoryAnalysisRepository"]
-
-    RS -->|notify| WS["WorkerService"]
-    WS --> JW["JobWorker (thread)"]
-    JW --> IJobRepo
-    JW --> IAnalysisRepo
-    JW -->|shell| Git["git clone --depth 1"]
-    JW -->|C++20| FS["std::filesystem scan"]
+    API -->|XADD| Redis[("Redis Stream<br/>cortex:jobs")]
+    Redis -->|XREADGROUP cortex-workers| Workers
+    Workers -->|XACK / dead letter| Redis
+    API --- Mem
+    Workers --- Mem
+    API -. "STORAGE_BACKEND=mysql" .- MySQL[("MySQL<br/>jobs, analysis_results")]
+    Workers -->|git clone, REST| GitHub
 ```
 
-### Request Lifecycle
+- **API and workers share one process.** Workers are threads in the same binary as the HTTP server.
+- **Queue.** Jobs travel through the Redis Stream `cortex:jobs`, consumed by the group `cortex-workers`. Each message carries the job ID, the attempt number and the W3C trace context.
+- **Storage.** Jobs and core results are kept in memory by default. They go to MySQL when `STORAGE_BACKEND=mysql` and the connection succeeds. Technology, health, insight and GitHub metadata results are always kept in memory.
+- **Observability.** `GET /metrics` serves Prometheus counters, gauges and histograms, and `GET /system/summary` combines them with a live Redis consumer-group snapshot. OpenTelemetry spans are exported over OTLP/HTTP.
 
-```mermaid
-sequenceDiagram
-    participant Client
-    participant API as HTTP Layer
-    participant Service
-    participant Worker
+The site's [Architecture page](https://cortex-code-intelligence-platform.vercel.app/#/architecture) covers the request flow, the job lifecycle, failure handling, persistence and the design trade-offs in more detail.
 
-    Client->>API: POST /repositories {url}
-    API->>Service: submitRepository(url)
-    Service->>Service: validate URL, generate UUID
-    Service-->>Worker: notifyJobAvailable()
-    API-->>Client: 202 Accepted {jobId: "..."}
+### Failure handling and guarantees
 
-    Note over Worker: Background thread wakes
-    Worker->>Worker: git clone --depth 1 <url>
-    Worker->>Worker: std::filesystem::recursive_directory_iterator
-    Worker->>Worker: count files, dirs, lines, extensions
+- **Retries.** Clone errors that mean the repository is missing or private (for example "Repository not found" or "could not read Username") fail the job immediately. Other failures are re-queued with `attempt + 1`, up to `JOB_MAX_RETRIES` (default 3). Retries start immediately: there is no backoff.
+- **Dead-letter stream.** Jobs that cannot complete are marked `FAILED` and copied to the dead-letter stream `cortex:jobs:dead`, together with a reason. Nothing consumes or reprocesses that stream automatically.
+- **Backpressure.** When pending and undelivered messages reach `JOB_MAX_BACKLOG` (default 64), the API refuses new jobs with `429`.
+- **Delivery is at least once.** A message is acknowledged only after its job has completed, been re-queued or been dead-lettered. After a crash, a worker re-reads its own unacknowledged messages.
+- **Not implemented:**
+  - exactly-once processing;
+  - job timeouts;
+  - reclaiming pending messages from a consumer that never returns (no `XAUTOCLAIM`);
+  - idempotent submission;
+  - durable enrichment results.
 
-    Client->>API: GET /jobs/{jobId}
-    API-->>Client: 200 {status: "COMPLETED"}
+## Technology stack
 
-    Client->>API: GET /analysis/{jobId}
-    API-->>Client: 200 {fileCount, dirCount, totalLines, languages}
+| Area | Used in the live deployment | Optional / local only |
+|---|---|---|
+| Backend | C++20 (GCC 13), [Drogon](https://github.com/drogonframework/drogon), spdlog, jsoncpp, libcurl, hiredis | MySQL 8 via MySQL Connector/C++ |
+| Queue | Redis Streams with a consumer group | |
+| Observability | Prometheus text format at `/metrics`, OpenTelemetry C++ SDK (OTLP/HTTP exporter) | OpenTelemetry Collector, Jaeger, Prometheus server and Grafana in Docker Compose |
+| Front end | React 18, Vite 6 | |
+| Hosting | Render (Docker) for the API, Vercel for the front end | |
+| CI | GitHub Actions: backend build and CTest | |
+
+## Repository layout
+
+```
+backend/            C++20 service (Drogon API, workers, analysis, observability)
+  include/, src/    headers and sources, grouped by module (api, worker, analysis, technology, health, insight, ...)
+  tests/            CTest tests
+  migrations/       MySQL schema (jobs, analysis_results)
+  Dockerfile        multi-stage image used by Render and Docker Compose
+frontend/           React + Vite single-page app (deployed to Vercel)
+docker/             local OpenTelemetry Collector, Prometheus and Grafana configuration
+docker-compose.yml  local stack: MySQL, Redis, API, collector, Jaeger, Prometheus, Grafana
+docs/               design notes (may lag behind the code; the Architecture page is kept current)
 ```
 
----
+## Running locally
 
-## Project Structure
-
-```
-Cortex-Code-Intelligence-Platform/
-├── backend/
-│   ├── CMakeLists.txt
-│   ├── config/config.json          # Server host, port, threads, log level
-│   ├── include/                    # All headers (interface / public API)
-│   │   ├── analysis/               # AnalysisService, AnalysisController, IAnalysisRepository
-│   │   ├── api/health/             # HealthService, HealthController
-│   │   ├── api/jobs/               # JobService, JobController, JobResponse
-│   │   ├── api/repositories/       # RepositoryService, RepositoryController
-│   │   ├── app/                    # Application orchestrator (DI wiring)
-│   │   ├── config/                 # Configuration interface and file-based implementation
-│   │   ├── core/di/                # ServiceContainer
-│   │   ├── database/               # Database singleton (MySQL connectivity)
-│   │   ├── domain/                 # Job, AnalysisResult, IJobRepository
-│   │   ├── infrastructure/         # InMemoryJobRepository, MySQLJobRepository
-│   │   ├── logging/                # Logger singleton, spdlog adapter
-│   │   ├── utils/                  # UrlValidator, UuidGenerator
-│   │   └── worker/                 # JobWorker, WorkerService
-│   └── src/                        # All implementations (mirrors include/ structure)
-├── frontend/
-│   ├── src/App.jsx                 # Single-page React application
-│   ├── vite.config.js              # Dev proxy: /repositories, /jobs, /analysis → :8080
-│   └── package.json
-├── docs/
-│   ├── API.md                      # Full endpoint reference
-│   ├── ARCHITECTURE.md             # Design deep-dive with diagrams
-│   ├── ENGINEERING_DECISIONS.md    # Why each technology/pattern was chosen
-│   ├── FUTURE_ROADMAP.md           # Planned features by version
-│   ├── INTERVIEW_TALKING_POINTS.md # Interview preparation guide
-│   ├── PROJECT_STRUCTURE.md        # Directory-by-directory explanation
-│   └── SETUP.md                    # Full setup and troubleshooting guide
-├── docker-compose.yml              # MySQL 8 development environment
-├── stop.sh                         # Kill backend and frontend processes
-└── LICENSE
-```
-
----
-
-## Getting Started
-
-### Prerequisites
+### Option 1: Docker Compose (whole stack)
 
 ```bash
-# Ubuntu / Debian
-sudo apt install -y cmake gcc-13 g++-13 libspdlog-dev libjsoncpp-dev libmysqlcppconn-dev git
-
-# Drogon: see https://github.com/drogonframework/drogon/wiki/ENG-02-Installation
-# Node.js 20+: https://nodejs.org
+docker compose up --build
 ```
 
-See [docs/SETUP.md](docs/SETUP.md) for full installation instructions.
+| Service | Address |
+|---|---|
+| API | http://localhost:8080 (change the host port with `CORTEX_PORT`) |
+| Jaeger UI | http://localhost:16686 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3001 (sign in with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`) |
 
-### Build & Run
+Compose sets `STORAGE_BACKEND=mysql` and applies `backend/migrations` when the MySQL container is first created. To stop the stack, run `docker compose down`.
 
-**Terminal 1 — Backend:**
+### Option 2: Backend from source (Linux)
+
+You need:
+- CMake 3.20+ and GCC 13;
+- the development packages for spdlog, jsoncpp, hiredis, libcurl, protobuf (including `protobuf-compiler`), MySQL Connector/C++, OpenSSL, uuid, c-ares and zlib;
+- Drogon built from source;
+- a running Redis.
+
+The exact Ubuntu 24.04 package list is in [.github/workflows/ci.yml](.github/workflows/ci.yml) and [backend/Dockerfile](backend/Dockerfile).
+
 ```bash
 cd backend
-mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && cmake --build . --parallel
-cd .. && ./build/bin/cortex
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13
+cmake --build build --parallel
+REDIS_HOST=127.0.0.1 ./build/bin/cortex   # run from backend/ so config/config.json is found
 ```
 
-**Terminal 2 — Frontend:**
-```bash
-cd frontend && npm install && npm run dev
-```
-
-Open **http://localhost:3000**
-
-### Stop Everything
+### Front end
 
 ```bash
-bash stop.sh
+cd frontend
+npm install
+npm run dev        # http://localhost:3000, calls the API at http://localhost:8080
 ```
 
----
+Set `VITE_API_URL` to point the front end at another API, for example `VITE_API_URL=https://your-api.example.com npm run build`. Without it, builds served from `*.vercel.app` use the Render API, and everything else uses `http://localhost:8080`.
 
-## API Quick Reference
+## Configuration
 
-| Method | Endpoint | Description |
+All settings are optional environment variables. Never commit real credentials. The values shown are placeholders or code defaults.
+
+| Variable | Default | Purpose |
 |---|---|---|
-| `GET` | `/health` | Service health check |
-| `POST` | `/repositories` | Submit a repository for analysis |
-| `GET` | `/jobs/{jobId}` | Poll job status |
-| `GET` | `/analysis/{jobId}` | Retrieve analysis results |
+| `WORKER_COUNT` | `4` (max 16) | Worker threads |
+| `JOB_MAX_RETRIES` | `3` | Retries before a job is dead-lettered |
+| `JOB_MAX_BACKLOG` | `64` | Pending plus undelivered messages before the API returns `429` |
+| `CLONE_TIMEOUT_SECONDS` | `120` (max 3600) | Time limit for each clone attempt |
+| `CLONE_MAX_FILE_BYTES` | 1 GiB | Largest file the clone may write |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `127.0.0.1` / `6379` / none | Redis connection |
+| `STORAGE_BACKEND` | in-memory | Set to `mysql` to store jobs and core results in MySQL |
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | `127.0.0.1` / `3306` / `<database>` / `<user>` / `<password>` | MySQL connection (when `STORAGE_BACKEND=mysql`) |
+| `MYSQL_CONNECT_RETRIES` / `MYSQL_CONNECT_RETRY_DELAY_MS` | code defaults | MySQL connection retries at start-up |
+| `GITHUB_TOKEN` | none | Optional token for the GitHub REST API (raises rate limits) |
+| `GITHUB_API_BASE_URL` | `https://api.github.com` | GitHub API base URL |
+| `GITHUB_HTTP_TIMEOUT_MS` / `GITHUB_HTTP_CONNECT_TIMEOUT_MS` | `10000` / `3000` | GitHub API timeouts |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://otel-collector:4318/v1/traces` | OTLP/HTTP trace endpoint |
+| `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ENVIRONMENT` | `cortex-backend` / `development` | Trace resource attributes |
+| `VITE_API_URL` (front end, build time) | see above | API base URL used by the browser |
 
-Full docs: [docs/API.md](docs/API.md)
+Server host, port and HTTP thread count come from [backend/config/config.json](backend/config/config.json).
 
-### Example
+## Build and test
 
 ```bash
-# Submit
-curl -X POST http://localhost:8080/repositories \
-  -H 'Content-Type: application/json' \
-  -d '{"repositoryUrl": "https://github.com/octocat/Hello-World"}'
+# Backend: build with tests and run them
+cd backend
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13 -DCORTEX_BUILD_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 
-# Poll
-curl http://localhost:8080/jobs/<jobId>
-
-# Results
-curl http://localhost:8080/analysis/<jobId>
+# Front end: production build (no automated front-end tests are configured)
+cd frontend
+npm run build
 ```
 
----
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)) builds Drogon and the backend on Ubuntu 24.04 and runs CTest on every push and pull request to `main`.
 
-## Known Limitations
+## API overview
 
-- Analysis results are in-memory and lost on restart unless MySQL is configured
-- The worker processes one job at a time (sequential)
-- Only public repositories are supported (no auth token)
-- `.git` suffix is appended automatically if omitted from the URL
+| Method and path | Purpose | Main responses |
+|---|---|---|
+| `GET /health` | Service status, version and uptime | `200` |
+| `POST /repositories` | Submit `{"repositoryUrl": "https://github.com/owner/repo"}` | `202` with `jobId`; `400` invalid URL; `429` backlog full |
+| `GET /jobs/{id}` | Job status: `QUEUED`, `RUNNING`, `COMPLETED` or `FAILED` | `200`; `404` unknown job |
+| `GET /jobs/{id}/details` | Attempts, retry and dead-letter state, failure reason, stream position, trace ID | `200`; `404` |
+| `GET /analysis/{id}` | Full report for a completed job | `200`; `404` not available |
+| `GET /metrics` | Prometheus text format | `200` |
+| `GET /system/summary` | Job counters, worker and queue snapshot | `200` |
 
----
+Responses are JSON objects with a `success` flag plus `data` on success or a `message` on error. CORS is open (`*`).
 
-## Roadmap
+```bash
+API=http://localhost:8080
+curl -s -X POST "$API/repositories" -H 'Content-Type: application/json' \
+     -d '{"repositoryUrl":"https://github.com/gabime/spdlog"}'
+curl -s "$API/jobs/<jobId>"
+curl -s "$API/analysis/<jobId>"
+```
 
-| Version | Highlights |
-|---|---|
-| **1.1** | MySQL always-on, Docker Compose one-command start |
-| **1.2** | GitHub API metadata, dependency graph, per-file analysis |
-| **2.0** | AI code summaries, static analysis rules, auth, export |
+## Known limitations
 
-See [docs/FUTURE_ROADMAP.md](docs/FUTURE_ROADMAP.md)
-
----
-
-## Engineering Decisions
-
-See [docs/ENGINEERING_DECISIONS.md](docs/ENGINEERING_DECISIONS.md) for the rationale behind:
-Clean Architecture · Repository Pattern · Dependency Injection · C++20 · Drogon · Background Worker · React
-
----
-
-## Contributing
-
-1. Fork and clone the repository
-2. `git checkout -b feature/your-feature`
-3. Make changes, ensure the backend compiles (`cmake --build build`)
-4. `git commit -m 'feat: description'` and open a Pull Request
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards, branch naming, and the PR checklist.
-
----
+- **Hosting.** The live API runs on Render's free tier in a single container. It sleeps when idle, and every restart clears in-memory jobs, reports and metric counters.
+- **Results are not permanent.** Enrichment results (technology, health, insights, metadata) are never written to MySQL.
+- **Persistence failures are not propagated.** With MySQL, a failed save of the core analysis result is logged but does not fail the job, so a `COMPLETED` job can return `404` from `/analysis`.
+- **Simple scheduling.** Retries have no backoff, there are no job timeouts, and pending messages are not reclaimed from other consumers.
+- **Repository size.** Clones are limited per file (`CLONE_MAX_FILE_BYTES`) and per attempt (`CLONE_TIMEOUT_SECONDS`), but not by total repository size or file count.
+- **Heuristic analysis.** Technology detection and health scoring are rule-based checks for files and settings. They are not measurements of code quality.
+- **No production trace viewer.** Spans are exported over OTLP; Jaeger is included only in the local Docker Compose stack.
 
 ## License
 
-[MIT](LICENSE) © 2026 Kartick Kumar Ghosh
-
----
+[MIT](LICENSE)
 
 ## Author
 
-**Kartick Kumar Ghosh**
-
-- GitHub: [@gavinspet](https://github.com/gavinspet)
-- Email: [kartick.ghosh.dev@gmail.com](mailto:kartick.ghosh.dev@gmail.com)
-
----
-
-## Acknowledgements
-
-- [Drogon](https://github.com/drogonframework/drogon) — high-performance C++ HTTP framework
-- [spdlog](https://github.com/gabime/spdlog) — fast C++ logging library
-- [MySQL Connector/C++](https://dev.mysql.com/doc/connector-cpp/en/) — official MySQL C++ client library
-- [Vite](https://vitejs.dev) + [React](https://react.dev) — frontend tooling
-
-
-All three major components implemented and tested successfully:
-1. **Production-Grade Logging** ✅
-2. **REST API Endpoints** ✅
-3. **Asynchronous Background Worker** ✅
-
----
-
-## 🏗️ Architecture Overview
-
-### Three-Layer Clean Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                    HTTP Layer                            │
-│  HealthController    RepositoryController               │
-│  (Request handling)  (Request handling)                  │
-└────────────┬────────────────┬──────────────────────────┘
-             │                │
-┌────────────┴────────────────┴──────────────────────────┐
-│                   Service Layer                         │
-│  HealthService       RepositoryService                  │
-│  (Business logic)    (Business logic)                   │
-└────────────┬────────────────┬──────────────────────────┘
-             │                │
-┌────────────┴────────────────┴──────────────────────────┐
-│              Repository & Domain Layer                  │
-│  IJobRepository         Job Domain Model                │
-│  InMemoryJobRepository  (Immutable value object)        │
-└─────────────────────────────────────────────────────────┘
-             │
-┌────────────┴────────────────────────────────────────────┐
-│           Background Worker (Async Processing)          │
-│  JobWorker       WorkerService                          │
-│  (Thread mgmt)   (Lifecycle)                            │
-└─────────────────────────────────────────────────────────┘
-```
-
-### Producer-Consumer Concurrency Model
-
-```
-HTTP Request                Queue              Background Worker
-    │                        │                       │
-    ├─ Validate URL          │                       │
-    ├─ Create Job            │                       │
-    ├─ Save Job ─────────────┤───────────────────┐   │
-    ├─ Notify ───────────────┼───────────────────┼─→ Wake
-    └─ Return 202 ◄─────┐    │                   │   │
-                        │    │                   │   ├─ Dequeue
-                        │    │                   │   ├─ Update: RUNNING
-                   (async)   │                   │   ├─ Process (2s)
-                             │                   │   ├─ Update: COMPLETED
-                             │                   │   └─ Loop
-                             │◄──────────────────┘
-```
-
----
-
-## 🎯 What Was Accomplished
-
-### 1. Logging Module (Days 1-2)
-✅ Centralized production-grade logging
-- Dual-sink output (console colorized + rotating file)
-- Meyers Singleton thread-safe access
-- Complete spdlog abstraction
-- Zero-cost when disabled
-
-**Files**
-- [backend/include/logging/Logger.h](backend/include/logging/Logger.h)
-- [backend/src/logging/Logger.cpp](backend/src/logging/Logger.cpp)
-
-### 2. REST API Layer (Days 3-4)
-✅ Two complete endpoints demonstrating Clean Architecture
-
-**GET /health**
-- Health check for monitoring
-- Tracks uptime with RAII pattern
-- Returns service metadata
-
-**POST /repositories**
-- Accepts Git repository URLs
-- Validates HTTPS GitHub/GitLab only
-- Creates jobs with UUIDs
-- Returns HTTP 202 Accepted
-- Stores jobs in-memory (future PostgreSQL-ready)
-
-**Files**
-- [backend/include/api/repositories/RepositoryService.h](backend/include/api/repositories/RepositoryService.h)
-- [backend/include/api/repositories/RepositoryController.h](backend/include/api/repositories/RepositoryController.h)
-- [backend/include/utils/UrlValidator.h](backend/include/utils/UrlValidator.h)
-- [backend/include/utils/UuidGenerator.h](backend/include/utils/UuidGenerator.h)
-
-### 3. Background Worker (Days 5-6)
-✅ Fully functional asynchronous job processing
-
-**Components**
-- JobWorker: Thread management with condition_variable
-- WorkerService: Lifecycle management wrapper
-- Producer-Consumer: HTTP submits, worker processes
-- Thread-Safe: Mutex + atomics + condition_variable
-- No Busy-Waiting: Efficient CPU usage
-- Graceful Shutdown: Clean thread termination
-
-**Files**
-- [backend/include/worker/JobWorker.h](backend/include/worker/JobWorker.h)
-- [backend/src/worker/JobWorker.cpp](backend/src/worker/JobWorker.cpp)
-- [backend/include/worker/WorkerService.h](backend/include/worker/WorkerService.h)
-
----
-
-## 📊 Test Results
-
-### ✅ All Tests Passing
-
-**Single Job Processing**
-```
-HTTP Response: 202 Accepted (< 1ms)
-Worker Processing: QUEUED → RUNNING → COMPLETED (2s)
-```
-
-**Multiple Concurrent Submissions**
-```
-3 jobs submitted: HTTP 202 returned immediately for each
-Worker processes: Job1 (2s) → Job2 (2s) → Job3 (2s)
-Total Time: ~6 seconds for 3 jobs (not 3 jobs × 2s sequentially)
-```
-
-**Thread Safety**
-```
-Multiple HTTP threads: ✅ No race conditions
-Worker thread: ✅ Safe job dequeuing
-Status updates: ✅ Atomic and consistent
-```
-
-**Graceful Shutdown**
-```
-Signal received: SIGINT/SIGTERM
-HTTP server: Stops accepting new requests
-Worker: Finishes current job
-Application: Exits cleanly
-```
-
----
-
-## 🛠️ Build System
-
-**CMake Configuration**
-- C++20 standard (modern features)
-- Explicit source file listing (no GLOB_RECURSE)
-- All dependencies: Drogon, jsoncpp, spdlog
-
-**Compilation**
-```bash
-cd backend
-rm -rf build && mkdir build && cd build
-cmake ..
-cmake --build .
-```
-
-**Result**
-- ✅ No errors, only harmless macro warnings
-- ✅ Binary: 2.5M (production-ready)
-- ✅ All sources compiled into single executable
-
----
-
-## 📝 Documentation
-
-Complete documentation created:
-
-1. **[ENDPOINTS.md](backend/docs/ENDPOINTS.md)** - API Reference
-   - GET /health specification
-   - POST /repositories specification
-   - Request/response examples
-   - Error handling
-   - Future endpoints
-
-2. **[ARCHITECTURE.md](backend/docs/ARCHITECTURE.md)** - System Design
-   - Clean Architecture layers
-   - Dependency injection container
-   - Repository pattern
-   - Design patterns used
-   - Performance metrics
-   - Migration strategy
-
-3. **[WORKER.md](backend/docs/WORKER.md)** - Background Worker Deep Dive
-   - Producer-consumer pattern
-   - Thread safety guarantees
-   - Condition variable usage
-   - RAII resource management
-   - Performance analysis
-   - Testing strategy
-
-4. **[BACKGROUND_WORKER.md](backend/docs/BACKGROUND_WORKER.md)** - Implementation Summary
-   - Complete architecture overview
-   - Test results with examples
-   - Logging output
-   - Build & run instructions
-   - Interview talking points
-
----
-
-## 🎓 Key Technical Achievements
-
-### Concurrency
-- ✅ Producer-consumer pattern without busy-waiting
-- ✅ Thread-safe job queue with mutex protection
-- ✅ Atomic flags for lock-free shutdown signaling
-- ✅ Graceful thread lifecycle management
-
-### Design Patterns
-- ✅ Clean Architecture (layered)
-- ✅ Dependency Injection (constructor-based)
-- ✅ Repository Pattern (storage abstraction)
-- ✅ RAII (resource cleanup)
-- ✅ Meyers Singleton (thread-safe)
-- ✅ Two-stage DI (circular dependency resolution)
-
-### Code Quality
-- ✅ Zero TODOs (production-ready)
-- ✅ Comprehensive error handling
-- ✅ Complete logging coverage
-- ✅ Thread-safe throughout
-- ✅ Extensible for future needs
-- ✅ Testable with mocks
-
-### Performance
-- ✅ HTTP responses: < 1ms (returns immediately)
-- ✅ Job processing: 2 seconds simulated (no busy-waiting)
-- ✅ CPU idle: Near 0% when no jobs (condition_variable)
-- ✅ Memory: Unbounded queue (can handle 1000s of jobs)
-
----
-
-## 💡 Interview Highlights
-
-### Problem Solving
-1. **Circular Dependencies**: Solved with two-stage DI wiring
-2. **Thread Safety**: Combined mutex, atomics, and condition_variable
-3. **Efficiency**: Used condition_variable instead of busy-waiting
-4. **Extensibility**: Repository pattern enables storage swaps
-
-### Architecture Decision
-- Why Clean Architecture? → Testable, maintainable, extensible
-- Why DI? → Decoupling, testing, future database migration
-- Why producer-consumer? → Async processing, user perception, scalability
-- Why condition_variable? → Efficiency, low CPU usage, responsiveness
-
-### Code Quality
-- Why RAII? → Exception-safe resource management
-- Why const correctness? → Prevents bugs, documents intent
-- Why comprehensive logging? → Visibility, debugging, interviews
-- Why no TODOs? → Production-ready mindset
-
----
-
-## 🚀 Running the Application
-
-**Start Server**
-```bash
-cd backend && ./build/bin/cortex
-```
-
-**Submit Repository (from another terminal)**
-```bash
-curl -X POST http://127.0.0.1:8080/repositories \
-  -H "Content-Type: application/json" \
-  -d '{"repositoryUrl":"https://github.com/owner/repo.git"}'
-
-# Returns immediately:
-# HTTP 202 Accepted
-# {"success":true,"data":{"jobId":"...","status":"QUEUED"}}
-```
-
-**Watch Logs**
-```bash
-tail -f logs/cortex.log
-# See: dequeued → processing → completed
-```
-
----
-
-## 📈 What This Demonstrates
-
-### For Senior Backend Interviews
-
-✅ **Full-Stack Backend Development**
-- HTTP API design and implementation
-- Business logic layer abstraction
-- Data persistence/storage layer
-- Concurrency and threading
-
-✅ **Production Engineering**
-- Clean, maintainable architecture
-- Comprehensive error handling
-- Detailed logging and observability
-- Graceful shutdown and resource cleanup
-
-✅ **Concurrency Expertise**
-- Producer-consumer pattern
-- Thread synchronization primitives
-- Lock-free atomic operations
-- Efficient waiting mechanisms
-
-✅ **Software Engineering Principles**
-- SOLID principles in practice
-- Design patterns (singleton, DI, repository)
-- Testing and extensibility
-- Performance optimization
-
-✅ **Real-World Skills**
-- CMake build system
-- Git repository understanding
-- Async job processing
-- Database-ready architecture
-
----
-
-## 📚 Technical Stack
-
-- **Language**: C++20 (modern, efficient)
-- **HTTP Framework**: Drogon 1.8.7 (high-performance)
-- **JSON**: jsoncpp (parsing and serialization)
-- **Logging**: spdlog (production-grade)
-- **Build System**: CMake 3.20+
-- **Compiler**: GCC 13 (modern C++20 support)
-- **Threading**: Standard C++ (std::thread, std::condition_variable, std::atomic)
-
----
-
-## ✨ What's Next?
-
-**Immediate** (Future Sessions)
-- ✅ GET /jobs/{jobId} endpoint
-- ✅ Job status retrieval
-- ✅ PostgreSQL migration (zero code changes needed)
-
-**Short-term** (1-2 Weeks)
-- Thread pool for concurrent job processing
-- Priority queue for job scheduling
-- Job retry logic
-
-**Medium-term** (1 Month)
-- Database persistence
-- Distributed processing
-- External notifications
-
-**Long-term** (Roadmap)
-- Multiple worker nodes
-- Load balancing
-- Metrics and monitoring
-
----
-
-## 🎯 Conclusion
-
-The Cortex Code Intelligence Platform now has:
-
-1. **Production-grade logging** - Complete visibility into system behavior
-2. **Clean REST APIs** - Following industry best practices
-3. **Async background processing** - Scalable job handling
-4. **Thread-safe concurrency** - Robust multi-threaded design
-5. **Extensible architecture** - Ready for growth and migration
-
-All code compiles, tests pass, and everything is documented.
-
-**Ready for senior backend interviews and production deployment.** 🚀
-
----
-
-## 📂 Project Structure
-
-```
-backend/
-├── include/
-│   ├── app/              # Application orchestration
-│   ├── api/              # REST API layers
-│   │   ├── health/
-│   │   └── repositories/
-│   ├── domain/           # Business entities
-│   ├── infrastructure/   # Storage implementations
-│   ├── logging/          # Centralized logging
-│   ├── worker/           # Background processing
-│   └── utils/            # Helpers
-├── src/
-│   ├── app/
-│   ├── api/
-│   ├── config/
-│   ├── logging/
-│   ├── worker/
-│   └── core/
-├── config/
-│   └── config.json       # Application configuration
-├── logs/
-│   └── cortex.log        # Runtime logs
-├── docs/
-│   ├── ENDPOINTS.md
-│   ├── ARCHITECTURE.md
-│   ├── WORKER.md
-│   └── BACKGROUND_WORKER.md
-├── CMakeLists.txt
-└── build/
-    └── bin/
-        └── cortex       # Final executable (2.5M)
-```
-
----
-
-## 🏆 Project Success Metrics
-
-| Metric | Target | Achieved |
-|--------|--------|----------|
-| Code Quality | No TODOs | ✅ Zero TODOs |
-| Compilation | No errors | ✅ No errors |
-| Thread Safety | Race-free | ✅ Verified safe |
-| Logging | Complete | ✅ All transitions logged |
-| Performance | HTTP <1ms | ✅ <1ms response |
-| Async Processing | Working | ✅ Fully functional |
-| Documentation | Complete | ✅ 4 docs created |
-| Testing | Verified | ✅ All tests pass |
-
-**Status: ALL TARGETS MET** ✅
-
----
-
-Generated: 2026-07-29
-Language: C++20
-Build Time: ~2 minutes
-Binary Size: 2.5M
-Production Ready: YES ✅
+Kartick Kumar Ghosh, C++ backend engineer: [LinkedIn](https://www.linkedin.com/in/kartick-kumar-ghosh/) · [GitHub](https://github.com/gavinspet) · kartick.ghosh.dev@gmail.com

@@ -30,13 +30,16 @@ export function parsePrometheusMetrics(text) {
     }
 
     if (name === 'cortex_http_requests_total') {
-      const key = `${labels.method || 'GET'} ${labels.route || '/'}`
-      routeMap.set(key, { key, method: labels.method || 'GET', route: labels.route || '/', status: labels.status || '200', count: value })
+      // One row per method, route and status code.
+      const key = `${labels.method || 'GET'} ${labels.route || '/'} ${labels.status || ''}`
+      const previousCount = routeMap.get(key)?.count || 0
+      routeMap.set(key, { key, method: labels.method || 'GET', route: labels.route || '/', status: labels.status || '200', count: previousCount + value })
       continue
     }
 
     summary.counters[name] = value
   }
+  summary.sampleCount = Object.keys(summary.counters).length + bucketValues.length + routeMap.size
 
   let previous = 0
   summary.durationBuckets = bucketValues
@@ -49,15 +52,17 @@ export function parsePrometheusMetrics(text) {
 
   summary.routeCounts = Array.from(routeMap.values()).sort((a, b) => b.count - a.count)
 
-  const jobsSubmitted = summary.counters.cortex_jobs_submitted_total || 0
-  const jobsCompleted = summary.counters.cortex_jobs_completed_total || 0
-  const jobsFailed = summary.counters.cortex_jobs_failed_total || 0
-  const jobsRetried = summary.counters.cortex_jobs_retried_total || 0
-  const jobsDeadLettered = summary.counters.cortex_jobs_dead_lettered_total || 0
-  const jobsActive = summary.counters.cortex_jobs_active || 0
-  const queueDepth = summary.counters.cortex_jobs_queue_depth || 0
-  const durationCount = summary.counters.cortex_job_processing_duration_seconds_count || 0
-  const durationSum = summary.counters.cortex_job_processing_duration_seconds_sum || 0
+  // A counter missing from the response stays null ("unavailable"), never a fabricated 0.
+  const counter = (name) => (Number.isFinite(summary.counters[name]) ? summary.counters[name] : null)
+  const jobsSubmitted = counter('cortex_jobs_submitted_total')
+  const jobsCompleted = counter('cortex_jobs_completed_total')
+  const jobsFailed = counter('cortex_jobs_failed_total')
+  const jobsRetried = counter('cortex_jobs_retried_total')
+  const jobsDeadLettered = counter('cortex_jobs_dead_lettered_total')
+  const jobsActive = counter('cortex_jobs_active')
+  const queueDepth = counter('cortex_jobs_queue_depth')
+  const durationCount = counter('cortex_job_processing_duration_seconds_count')
+  const durationSum = counter('cortex_job_processing_duration_seconds_sum')
 
   summary.overview = {
     jobsSubmitted,
@@ -67,9 +72,9 @@ export function parsePrometheusMetrics(text) {
     jobsDeadLettered,
     jobsActive,
     queueDepth,
-    averageProcessingSeconds: durationCount > 0 ? durationSum / durationCount : null,
-    successRate: jobsSubmitted > 0 ? (jobsCompleted / jobsSubmitted) * 100 : null,
-    failureRate: jobsSubmitted > 0 ? (jobsFailed / jobsSubmitted) * 100 : null,
+    averageProcessingSeconds: durationCount > 0 && durationSum !== null ? durationSum / durationCount : null,
+    successRate: jobsSubmitted > 0 && jobsCompleted !== null ? (jobsCompleted / jobsSubmitted) * 100 : null,
+    failureRate: jobsSubmitted > 0 && jobsFailed !== null ? (jobsFailed / jobsSubmitted) * 100 : null,
   }
 
   return summary
