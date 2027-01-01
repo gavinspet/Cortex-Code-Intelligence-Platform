@@ -196,7 +196,7 @@ export function HomePage({ url, setUrl, validation, onSubmit, onRetrySubmit, ana
           ))}
         </ul>
       </section>
-      <section className="home-contents" aria-labelledby="home-internals-heading">
+      <section className="home-contents home-band" aria-labelledby="home-internals-heading">
         <h2 id="home-internals-heading">What's interesting under the hood</h2>
         <ul className="home-features">
           {INTERNALS.map((item) => (

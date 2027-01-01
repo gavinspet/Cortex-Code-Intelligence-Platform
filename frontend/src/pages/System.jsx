@@ -139,7 +139,7 @@ function CurrentJob({ phase, job, analysis, statusMessage, jobDetails, expanded,
   }))
   const durationMs = durationBetween(job?.createdAt, job?.completedAt) || durationBetween(job?.createdAt, job?.startedAt)
   return (
-    <Panel layer="frontend" icon="route" title="Current job" aside={<StatusBadge status={job?.status} fallback="Idle" />}>
+    <Panel className="sys-span-current" layer="frontend" icon="route" title="Current job" aside={<StatusBadge status={job?.status} fallback="Idle" />}>
       <JobTrack stages={stages} />
       <div className="sys-job-bar">
         <p className="sys-job-status" aria-live="polite">{statusMessage || STATUS_COPY[phase]}</p>
@@ -200,7 +200,7 @@ function JobDetail({ job, jobDetails, submittedUrl, expanded }) {
   if (detailJob.status === 'FAILED') facts.push(['Failure reason', failureReason || 'Unavailable'])
 
   return (
-    <Panel id="job-detail" layer="api" icon="trace" title="Job record" aside={<span className="sys-chip mono">{detailJob.id || job.jobId}</span>}>
+    <Panel id="job-detail" className="sys-span-detail" layer="api" icon="trace" title="Job record" aside={<span className="sys-chip sys-chip-id mono" title={detailJob.id || job.jobId}>{detailJob.id || job.jobId}</span>}>
       <ol className="sys-timeline">
         {timeline.map((item) => (
           <li key={`${item.label}-${item.timestamp || item.note}`} className={`sys-timeline-item is-${item.tone}`}>
@@ -363,7 +363,7 @@ function TrafficPanel({ routes, flags, available }) {
     </span>
   ) : null
   return (
-    <Panel layer="observability" icon="globe" title="HTTP traffic" aside={aside}>
+    <Panel className="sys-span-traffic" layer="observability" icon="globe" title="HTTP traffic" aside={aside}>
       {available ? <RouteBars routes={routes} /> : <p className="sys-empty">HTTP request counts are unavailable</p>}
     </Panel>
   )
@@ -385,7 +385,7 @@ const GLOSSARY = [
 
 function GlossaryPanel() {
   return (
-    <Panel layer="frontend" icon="layers" title="What these numbers mean">
+    <Panel className="sys-span-glossary" layer="frontend" icon="layers" title="What these numbers mean">
       <dl className="sys-glossary">
         {GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}
       </dl>
