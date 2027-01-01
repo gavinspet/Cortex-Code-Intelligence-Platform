@@ -22,24 +22,24 @@ export const TAGS = {
   unverified: { label: 'Not configured in repo', meaning: 'Depends on deployment settings' },
 }
 
-// Approximate brand colours, used only as a small swatch beside the written name.
+// Small swatch beside each written name, coloured by the layer the technology belongs to.
 const TECH_COLORS = {
-  React: '#61dafb',
-  Vite: '#646cff',
-  Vercel: '#111827',
-  'C++': '#00599c',
-  'C++20': '#00599c',
-  Drogon: '#64748b',
-  Docker: '#2496ed',
-  Redis: '#dc382d',
-  'Redis Streams': '#dc382d',
-  MySQL: '#00758f',
-  Git: '#f05032',
-  GitHub: '#24292f',
-  OpenTelemetry: '#f5a800',
-  Prometheus: '#e6522c',
-  Grafana: '#f46800',
-  Jaeger: '#60d0e4',
+  React: 'var(--hue-frontend)',
+  Vite: 'var(--hue-frontend)',
+  Vercel: 'var(--hue-frontend)',
+  'C++': 'var(--hue-api)',
+  'C++20': 'var(--hue-api)',
+  Drogon: 'var(--hue-api)',
+  Docker: 'var(--hue-api)',
+  Redis: 'var(--hue-queue)',
+  'Redis Streams': 'var(--hue-queue)',
+  MySQL: 'var(--hue-data)',
+  Git: 'var(--hue-external)',
+  GitHub: 'var(--hue-external)',
+  OpenTelemetry: 'var(--hue-observability)',
+  Prometheus: 'var(--hue-observability)',
+  Grafana: 'var(--hue-observability)',
+  Jaeger: 'var(--hue-observability)',
 }
 
 const ICONS = {
@@ -105,7 +105,7 @@ export function TechMarks({ names }) {
     <ul className="arch-tech-list">
       {names.map((name) => (
         <li key={name} className="arch-tech">
-          <span className="arch-tech-swatch" style={{ '--mark': TECH_COLORS[name] || '#64748b' }} aria-hidden="true" />
+          <span className="arch-tech-swatch" style={{ '--mark': TECH_COLORS[name] || 'var(--color-text-muted)' }} aria-hidden="true" />
           {name}
         </li>
       ))}

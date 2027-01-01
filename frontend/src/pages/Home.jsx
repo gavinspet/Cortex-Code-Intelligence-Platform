@@ -22,7 +22,7 @@ const HOW_IT_WORKS = [
 const REPORT_CONTENTS = [
   { layer: 'frontend', icon: 'layers', art: 'bars', title: 'Structure', body: 'File, directory and line counts, and the number of files per extension.' },
   { layer: 'queue', icon: 'box', art: 'chips', title: 'Technology', body: 'Heuristic detection of frameworks, build tools, package managers, testing, CI and containers.' },
-  { layer: 'data', icon: 'gauge', art: 'ring', title: 'Health and insights', body: 'A rule-based health score with strengths, risks and suggested improvements.' },
+  { layer: 'success', icon: 'gauge', art: 'ring', title: 'Health and insights', body: 'A rule-based health score with strengths, risks and suggested improvements.' },
 ]
 
 // Only technologies confirmed in the live deployment (Render API, Vercel front end).
@@ -162,8 +162,6 @@ export function HomePage({ url, setUrl, validation, onSubmit, onRetrySubmit, ana
   return (
     <>
       <section className="home-hero" aria-labelledby="home-title">
-        <span className="page-header-orb" aria-hidden="true" />
-        <span className="page-header-orb page-header-orb-2" aria-hidden="true" />
         <div className="home-hero-copy">
           <p className="page-header-eyebrow">Code intelligence</p>
           <h1 id="home-title">Analyze a public code repository</h1>

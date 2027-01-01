@@ -5,8 +5,8 @@ import { useCallback, useEffect, useState } from 'react'
 // follows the system preference live.
 const STORAGE_KEY = 'cortex-theme'
 export const THEMES = ['light', 'dark']
-// Browser UI colour per theme; matches --color-bg in App.css.
-const THEME_COLORS = { light: '#ffffff', dark: '#0b1220' }
+// Browser UI colour per theme; matches --color-page in App.css.
+const THEME_COLORS = { light: '#f6f7f4', dark: '#0b0f0c' }
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
 function readTheme() {

@@ -9,8 +9,6 @@ export function cn(...parts) {
 export function PageHeader({ id, eyebrow, title, description, className, children }) {
   return (
     <header className={cn('page-header', className)}>
-      <span className="page-header-orb" aria-hidden="true" />
-      <span className="page-header-orb page-header-orb-2" aria-hidden="true" />
       {eyebrow ? <p className="page-header-eyebrow">{eyebrow}</p> : null}
       <h1 id={id}>{title}</h1>
       {description ? <p>{description}</p> : null}

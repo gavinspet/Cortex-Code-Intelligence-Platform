@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from './ui.jsx'
-import { CortexMark } from './BrandIcons.jsx'
+import { CortexWordmark } from './BrandIcons.jsx'
 
 const NAV_ITEMS = [
   ['home', '#/', 'Home'],
@@ -48,7 +48,7 @@ export function NavBar({ routeName, theme, onToggleTheme, children }) {
   return (
     <header className="site-header">
       <nav className="site-nav" aria-label="Main">
-        <a className="site-brand" href="#/"><CortexMark size={30} />Cortex</a>
+        <a className="site-brand" href="#/"><CortexWordmark /></a>
         <div className="site-nav-actions">
           {/* The icon shows the theme the button switches to: moon in light, sun in dark. */}
           <button

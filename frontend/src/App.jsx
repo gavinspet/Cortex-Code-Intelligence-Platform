@@ -7,7 +7,7 @@ import { useTheme } from './hooks/useTheme.js'
 import { pageTitle, useDocumentTitle } from './hooks/useDocumentTitle.js'
 import { NavBar } from './components/NavBar.jsx'
 import { PageHeader } from './components/ui.jsx'
-import { BrandLogo, CortexMark } from './components/BrandIcons.jsx'
+import { BrandLogo, CortexWordmark } from './components/BrandIcons.jsx'
 import { AuthorByline } from './components/AuthorByline.jsx'
 import { ServerWakeBanner } from './components/ServerWakeBanner.jsx'
 import { EXAMPLE_REPOSITORY, HomePage } from './pages/Home.jsx'
@@ -36,8 +36,7 @@ function Footer() {
   return (
     <footer id="site-footer" className="footer-shell" tabIndex={-1}>
       <div className="footer-brand">
-        <CortexMark size={32} />
-        <div><p className="footer-title">Cortex</p><p className="footer-copy">Asynchronous analysis of public repositories.</p></div>
+        <div><p className="footer-title"><CortexWordmark /></p><p className="footer-copy">Asynchronous analysis of public repositories.</p></div>
       </div>
       <div className="footer-links"><a href={PROJECT_LINKS.repo} target="_blank" rel="noopener noreferrer">Source</a><a href={PROJECT_LINKS.health} target="_blank" rel="noopener noreferrer">Health</a><a href={PROJECT_LINKS.metrics} target="_blank" rel="noopener noreferrer">Metrics</a></div>
       <section className="footer-contact" aria-labelledby="footer-contact-title">

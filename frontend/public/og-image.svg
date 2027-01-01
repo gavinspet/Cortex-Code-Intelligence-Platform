@@ -1,50 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <!-- Social preview source. Export to og-image.png with `npm run og-image`. -->
+  <!-- Social preview source (terminal palette). Export to og-image.png with `npm run og-image`. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1d4ed8"/>
-      <stop offset="0.45" stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#4f46e5"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.12" cy="1.15" r="0.55">
-      <stop offset="0" stop-color="#0ea5e9" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="orb" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#4f46e5"/>
-    </linearGradient>
-    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1.6" fill="#ffffff" fill-opacity="0.12"/>
+    <!-- Faint grid: the border colour #23302a at 40% opacity, 40px cells. -->
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#23302a" stroke-opacity="0.4" stroke-width="1"/>
     </pattern>
   </defs>
 
-  <rect width="1200" height="630" fill="url(#bg)"/>
-  <rect width="1200" height="630" fill="url(#glow)"/>
-  <circle cx="1040" cy="90" r="330" fill="url(#orb)"/>
-  <rect x="700" y="0" width="500" height="630" fill="url(#dots)"/>
+  <rect width="1200" height="630" fill="#0b0f0c"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect x="0.5" y="0.5" width="1199" height="629" fill="none" stroke="#23302a"/>
 
-  <!-- Cortex mark (same geometry as CortexMark in BrandIcons.jsx), 32 -> 112 px -->
-  <g transform="translate(96 104) scale(3.5)">
-    <rect width="32" height="32" rx="9" fill="url(#mark)"/>
-    <rect width="32" height="32" rx="9" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="0.5"/>
-    <path d="M21.5 10.8a7.4 7.4 0 1 0 0 10.4" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
-    <path d="M14.5 16h5" stroke="#bfdbfe" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="21.5" cy="10.8" r="2.2" fill="#ffffff"/>
-    <circle cx="21.5" cy="21.2" r="2.2" fill="#ffffff"/>
-    <circle cx="21.5" cy="16" r="1.8" fill="#bfdbfe"/>
+  <!-- ">_ cortex" wordmark; the prompt is drawn as paths so it renders without the font. -->
+  <g transform="translate(96 150)">
+    <path d="M0 0 44 40 0 80" fill="none" stroke="#39d98a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="62" y="70" width="52" height="14" rx="7" fill="#39d98a"/>
+  </g>
+  <text x="246" y="232" font-family="'JetBrains Mono', Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="104" font-weight="500" fill="#e3ebe5" letter-spacing="-2">cortex</text>
+
+  <!-- Accent line -->
+  <rect x="96" y="300" width="160" height="4" fill="#39d98a"/>
+
+  <g font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <text x="96" y="378" font-size="46" font-weight="600" fill="#e3ebe5">Repository Analysis</text>
+    <text x="96" y="436" font-size="27" fill="#8a9a8f">Structure, technologies and a rule-based health report for public repositories.</text>
   </g>
 
-  <g font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#ffffff">
-    <text x="96" y="322" font-size="96" font-weight="700" letter-spacing="-1.5">Cortex</text>
-    <text x="96" y="390" font-size="44" font-weight="600" fill="#dbeafe">Repository Analysis</text>
-    <text x="96" y="452" font-size="28" fill="#dbeafe" fill-opacity="0.92">Structure, technologies and a rule-based health report for public repositories.</text>
-
-    <rect x="96" y="498" width="824" height="56" rx="28" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.28"/>
-    <text x="508" y="535" font-size="24" font-weight="600" text-anchor="middle">C++20 · Drogon · Redis Streams · Prometheus · OpenTelemetry</text>
-  </g>
+  <rect x="96" y="492" width="850" height="58" rx="6" fill="#121814" stroke="#23302a"/>
+  <text x="521" y="530" font-family="'JetBrains Mono', Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace" font-size="23" font-weight="500" fill="#7be8ae" text-anchor="middle">C++20 · Drogon · Redis Streams · Prometheus · OpenTelemetry</text>
 </svg>

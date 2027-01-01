@@ -30,10 +30,11 @@ const LIVE_PIPELINE_STAGES = [
   ['Complete', 'layers'],
 ]
 
+// Theme tokens (App.css) so the chart follows light and dark mode; the legend names every segment.
 const COLORS = {
-  completed: '#16a34a',
-  failed: '#dc2626',
-  running: '#0d9488',
+  completed: 'var(--color-success)',
+  failed: 'var(--color-danger)',
+  running: 'var(--color-info)',
 }
 
 const STATUS_COPY = {
@@ -280,7 +281,7 @@ function OutcomesPanel({ stats }) {
   const available = isNumber(stats.submitted)
   const summary = segments.map((segment) => `${segment.value ?? 'unknown'} ${segment.label.toLowerCase()}`).join(', ')
   return (
-    <Panel layer="data" icon="check" title="Job outcomes" aside="since restart">
+    <Panel layer="success" icon="check" title="Job outcomes" aside="since restart">
       {available ? (
         <div className="sys-outcomes">
           <Donut segments={segments.map((segment) => ({ ...segment, value: segment.value || 0 }))} total={stats.submitted} label={`Job outcomes: ${summary}, of ${stats.submitted} submitted`}>
@@ -298,7 +299,7 @@ function ReliabilityPanel({ stats }) {
   return (
     <Panel layer="analysis" icon="shield" title="Reliability" aside="derived">
       <div className="sys-gauges">
-        <RingGauge value={stats.successRate} label="Success rate" layer="data" />
+        <RingGauge value={stats.successRate} label="Success rate" layer="success" />
         <RingGauge value={stats.failureRate} label="Failure rate" layer="danger" />
       </div>
       <div className="sys-stats">
@@ -327,7 +328,7 @@ function WorkersPanel({ stats }) {
 function ThroughputPanel({ stats }) {
   const items = [
     { label: 'Submitted', value: stats.submitted, layer: 'api' },
-    { label: 'Completed', value: stats.completed, layer: 'data' },
+    { label: 'Completed', value: stats.completed, layer: 'success' },
     { label: 'Failed', value: stats.failed, layer: 'danger' },
     { label: 'Retried', value: stats.retried, layer: 'warning' },
     { label: 'Dead-lettered', value: stats.deadLettered, layer: 'observability' },

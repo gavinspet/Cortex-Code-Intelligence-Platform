@@ -569,7 +569,7 @@ export function ArchitecturePage() {
             ))}
           </ul>
           <div className="arch-card-grid arch-card-grid-2">
-            <InfoCard layer="data" icon="check" title="Guaranteed">
+            <InfoCard layer="success" icon="check" title="Guaranteed">
               <ul className="arch-guarantee-list">{GUARANTEES.provided.map((item) => <li key={item}>{item}</li>)}</ul>
             </InfoCard>
             <InfoCard layer="danger" icon="alert" title="Not guaranteed">

@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import { cn } from './ui.jsx'
 
 // Simplified brand marks drawn inline (24 x 24 viewBox). Each is shown beside, or labelled with, its written name.
@@ -25,23 +24,12 @@ export function BrandLogo({ id, className }) {
   return <span className={cn('brand-logo', `brand-logo-${id}`, className)} aria-hidden="true">{BRAND_ICONS[id]}</span>
 }
 
-// Cortex mark: a "C" whose ends are connected nodes, on a blue gradient tile.
-export function CortexMark({ size = 28, className }) {
-  const gradientId = `cortex-mark-${useId().replace(/:/g, '')}`
+// ">_ cortex" wordmark. The prompt is decorative, so the accessible text is just "cortex".
+export function CortexWordmark({ className }) {
   return (
-    <svg className={cn('cortex-mark', className)} viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3b82f6" />
-          <stop offset="1" stopColor="#4f46e5" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill={`url(#${gradientId})`} />
-      <path d="M21.5 10.8a7.4 7.4 0 1 0 0 10.4" fill="none" stroke="#ffffff" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M14.5 16h5" stroke="#bfdbfe" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="21.5" cy="10.8" r="2.2" fill="#ffffff" />
-      <circle cx="21.5" cy="21.2" r="2.2" fill="#ffffff" />
-      <circle cx="21.5" cy="16" r="1.8" fill="#bfdbfe" />
-    </svg>
+    <span className={cn('cortex-wordmark', className)}>
+      <span className="cortex-prompt" aria-hidden="true">&gt;_</span>
+      <span>cortex</span>
+    </span>
   )
 }

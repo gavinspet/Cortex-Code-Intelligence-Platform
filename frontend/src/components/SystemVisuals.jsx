@@ -266,7 +266,7 @@ function statusTone(status) {
   const code = Number.parseInt(status, 10)
   if (code >= 500) return 'danger'
   if (code >= 400) return 'warning'
-  return 'data'
+  return 'success'
 }
 
 export function RouteBars({ routes }) {

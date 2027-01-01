@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cortex — Repository Analysis</title>
     <meta name="description" content="Cortex analyses public GitHub and GitLab repositories: structure, technologies and a rule-based health report. C++20 backend on Redis Streams." />
-    <!-- Matches --color-bg; the script below and useTheme keep it in sync with the active theme. -->
-    <meta name="theme-color" content="#ffffff" />
+    <!-- Matches --color-page; the script below and useTheme keep it in sync with the active theme. -->
+    <meta name="theme-color" content="#f6f7f4" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Cortex" />
@@ -37,7 +40,7 @@
           theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
         }
         document.documentElement.dataset.theme = theme
-        if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b1220')
+        if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b0f0c')
       })()
     </script>
   </head>
